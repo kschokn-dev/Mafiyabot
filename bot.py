@@ -437,7 +437,7 @@ def call(c):
         game["votes"][c.from_user.id] = target; bot.answer_callback_query(c.id, "Ovoz berding! ✅")
         bot.edit_message_text(c.message.chat.id, c.message.message_id, f"✅ Ovozing qabul qilindi!\nTanlading: {game['players'][target]['name']}")
         return
-    if d == "shop":
+        if d == "shop":
         kb = InlineKeyboardMarkup()
         kb.add(InlineKeyboardButton("🎭  ROLLAR  ", callback_data="shop_roles"))
         kb.add(InlineKeyboardButton("🛡  HIMoya BUYUMLARI  ", callback_data="shop_items"))
@@ -445,7 +445,21 @@ def call(c):
         kb.add(InlineKeyboardButton(f"💎  ALMAZ - {sett['buy_olmoz_amount']} 💎 = {sett['buy_olmoz_stars']} ⭐  ", callback_data="shop_buy_olmoz"))
         kb.add(InlineKeyboardButton("🔄  ALMASHTIRISH  ", callback_data="shop_exchange"))
         kb.add(InlineKeyboardButton("🔙  ORQAGA  ", callback_data="back"))
-        bot.edit_message_text(f"🛒 DO'KON\n\n🪙 Senda: {u['tanga']} 🪙\n💎 Senda: {u['olmoz']} 💎", c.message.chat.id, c.message.message_id, reply_markup=kb); return
+        try:
+            bot.edit_message_text(
+                f"🛒 DO'KON\n\n🪙 Senda: {u['tanga']} 🪙\n💎 Senda: {u['olmoz']} 💎",
+                c.message.chat.id,
+                c.message.message_id,
+                reply_markup=kb
+            )
+        except:
+            bot.send_message(
+                c.message.chat.id,
+                f"🛒 DO'KON\n\n🪙 Senda: {u['tanga']} 🪙\n💎 Senda: {u['olmoz']} 💎",
+                reply_markup=kb
+            )
+        return
+    
     if d == "shop_items":
         kb = InlineKeyboardMarkup()
         for k, v in SHOP_ITEMS.items():
