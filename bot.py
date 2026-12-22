@@ -437,7 +437,7 @@ def call(c):
         game["votes"][c.from_user.id] = target; bot.answer_callback_query(c.id, "Ovoz berding! ✅")
         bot.edit_message_text(c.message.chat.id, c.message.message_id, f"✅ Ovozing qabul qilindi!\nTanlading: {game['players'][target]['name']}")
         return
-        if d == "shop":
+    if d == "shop":
         kb = InlineKeyboardMarkup()
         kb.add(InlineKeyboardButton("🎭  ROLLAR  ", callback_data="shop_roles"))
         kb.add(InlineKeyboardButton("🛡  HIMoya BUYUMLARI  ", callback_data="shop_items"))
