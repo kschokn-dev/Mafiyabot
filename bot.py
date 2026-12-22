@@ -30,6 +30,9 @@ SHOP_ITEMS = load("shop_items.json", {
     "sirpanish_himoya": {"name": "🪤 Sirpanishdan himoya", "price": 100, "type": "tanga", "on": True},
     "geroy_himoya": {"name": "🔰 Geroydan himoya", "price": 180, "type": "tanga", "on": True},
 })
+for k, v in {"buy_tanga_amount": 1000, "buy_tanga_stars": 50, "buy_olmoz_amount": 20, "buy_olmoz_stars": 100, "tanga_to_olmoz": 100, "olmoz_to_tanga": 80}.items():
+    if k not in sett:
+        sett[k] = v
 def save():
     json.dump(users, open(path("users.json"),"w")); json.dump(channels, open(path("channels.json"),"w"))
     json.dump(promos, open(path("promo.json"),"w")); json.dump(sett, open(path("settings.json"),"w"))
