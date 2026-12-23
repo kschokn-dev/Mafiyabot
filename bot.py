@@ -306,9 +306,18 @@ def all_callbacks(c):
                 game["night"]["doktor"]=target; bot.answer_callback_query(c.id, "Davolading! ✅")
                 if "mafiya" in game["night"]: finish_night()
                 return
+            # YANGISI - TO'G'RI, faqat tanlaydi, bilmaydi!
             elif role in ["sherif","komissar","folbin"] or CUSTOM_ROLES.get(role,{}).get("ability")=="checker":
-                r=game["players"][target]["role"]; bot.answer_callback_query(c.id, f"Bu odam: {ROLES.get(r,(r,0,0))[0] if r in ROLES else CUSTOM_ROLES.get(r,{}).get('name',r)}"); return
-            return
+                game["night"]["checker"] = target  # Faqat tanlagani yoziladi, rol yozilmaydi!
+                bot.answer_callback_query(c.id, "Tanlading! ✅")
+                try:
+                    bot.edit_message_text(
+                       f"✅ Tanlading: {game['players'][target]['name']}\n\nKut, tun tugashini kuta tur...",
+                       c.message.chat.id, c.message.message_id
+                    )
+                except: pass
+                return
+            
         if d.startswith("vote_"):
             target=int(d[5:])
             if game["phase"]!="day": return
