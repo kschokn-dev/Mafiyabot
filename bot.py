@@ -134,9 +134,9 @@ async def profile_cmd(m: Message):
         f"🎭 Rollarim:\n{roles_text}",
         parse_mode="HTML"
     )
-    class AdminState(StatesGroup):
-        waiting = State()
-
+class AdminState(StatesGroup):
+    waiting = State()
+    
 def admin_kb():
     obuna = "✅ Yoqilgan" if get_setting("majburiy_obuna") == "1" else "❌ O'chirilgan"
     return InlineKeyboardMarkup(inline_keyboard=[
