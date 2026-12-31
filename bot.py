@@ -135,7 +135,7 @@ async def profile_cmd(m: Message):
         parse_mode="HTML"
     )
     class AdminState(StatesGroup):
-    waiting = State()
+        waiting = State()
 
 def admin_kb():
     obuna = "✅ Yoqilgan" if get_setting("majburiy_obuna") == "1" else "❌ O'chirilgan"
