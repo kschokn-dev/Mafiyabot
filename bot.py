@@ -1,740 +1,807 @@
-import telebot
-from telebot.types import InlineKeyboardMarkup, InlineKeyboardButton
-import random, json, os, datetime, threading
+import asyncio, sqlite3, random, os
+from aiogram import Bot, Dispatcher, F
+from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
+from aiogram.filters import Command, CommandStart
+from aiogram.fsm.state import State, StatesGroup
+from aiogram.fsm.context import FSMContext
 
-BOT_TOKEN = os.environ.get("BOT_TOKEN")
-ADMIN_ID = os.environ.get("ADMIN_ID")
-ADMINS = [int(x) for x in ADMIN_ID.split(",")] if ADMIN_ID else []
-bot = telebot.TeleBot(BOT_TOKEN)
-BOT_USERNAME = bot.get_me().username
+TOKEN = os.getenv("TOKEN")
+ADMIN_ID = int(os.getenv("ADMIN_ID", "0"))
 
-DATA = "/data" if os.path.exists("/data") else "."
-def path(n): return os.path.join(DATA, n)
-def load(n, d):
-    p = path(n)
-    return json.load(open(p)) if os.path.exists(p) else d
+bot = Bot(TOKEN)
+dp = Dispatcher()
 
-users = load("users.json", {})
-channels = load("channels.json", [])
-promos = load("promo.json", {"MYTH777": {"type":"tanga","value":100,"role":None}})
-sett = load("settings.json", {"bonus1":10,"bonus7":100,"win_tanga":50,"win_olmoz":5,"ref_tanga":30,"ref_olmoz":2,"ref_new_tanga":20,"ref_new_olmoz":1,"min_players":6,"tanga_to_olmoz":100,"olmoz_to_tanga":80,"buy_tanga_amount":1000,"buy_tanga_stars":50,"buy_olmoz_amount":20,"buy_olmoz_stars":100,"total_games":0})
-CUSTOM_ROLES = load("custom_roles.json", {})
-SHOP_ITEMS = load("shop_items.json", {
-    "himoya": {"name":"🛡 Himoya","price":100,"type":"tanga","on":True},
-    "hujjat": {"name":"📁 Hujjat","price":50,"type":"tanga","on":True},
-    "osish_himoya": {"name":"⚖️ Osishdan himoya","price":150,"type":"tanga","on":True},
-    "qotil_himoya": {"name":"⛑️ Qotildan himoya","price":200,"type":"tanga","on":True},
-    "miltiq": {"name":"🔫 Miltiq","price":5,"type":"olmoz","on":True},
-    "dori_himoya": {"name":"💊 Doridan himoya","price":120,"type":"tanga","on":True},
-    "maska": {"name":"🎭 Maska","price":3,"type":"olmoz","on":True},
-    "sirpanish_himoya": {"name":"🪤 Sirpanishdan himoya","price":100,"type":"tanga","on":True},
-    "geroy_himoya": {"name":"🔰 Geroydan himoya","price":180,"type":"tanga","on":True},
-})
-def save():
-    json.dump(users, open(path("users.json"),"w")); json.dump(channels, open(path("channels.json"),"w"))
-    json.dump(promos, open(path("promo.json"),"w")); json.dump(sett, open(path("settings.json"),"w"))
-    json.dump(CUSTOM_ROLES, open(path("custom_roles.json"),"w")); json.dump(SHOP_ITEMS, open(path("shop_items.json"),"w"))
+db = sqlite3.connect("myth.db")
+db.row_factory = sqlite3.Row
+cur = db.cursor()
 
-def get_user(uid, name="", username=""):
-    uid=str(uid)
-    if uid not in users:
-        users[uid]={"name":name,"username":username,"tanga":100,"olmoz":5,"oltin":0,"himoya":0,"hujjat":0,"osish_himoya":0,"qotil_himoya":0,"miltiq":0,"dori_himoya":0,"maska":0,"sirpanish_himoya":0,"geroy_himoya":0,"win":0,"all_games":0,"day":0,"last":"","ref":0,"ref_list":[],"role_buy":None,"active_roles":[],"group_wins":0}
-        save()
-    else:
-        if name: users[uid]["name"]=name
-        if username: users[uid]["username"]=username
-        for k,v in {"oltin":0,"himoya":0,"hujjat":0,"osish_himoya":0,"qotil_himoya":0,"miltiq":0,"dori_himoya":0,"maska":0,"sirpanish_himoya":0,"geroy_himoya":0,"all_games":0,"active_roles":[],"group_wins":0}.items():
-            if k not in users[uid]: users[uid][k]=v
-    return users[uid]
+cur.executescript("""
+CREATE TABLE IF NOT EXISTS users(
+    id INTEGER PRIMARY KEY, username TEXT, name TEXT,
+    dollar INTEGER DEFAULT 0, olmos INTEGER DEFAULT 0, coin INTEGER DEFAULT 0,
+    galaba INTEGER DEFAULT 0, oyin INTEGER DEFAULT 0,
+    banned INTEGER DEFAULT 0, referrer INTEGER, ref_count INTEGER DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS user_roles(
+    user_id INTEGER, role TEXT, count INTEGER DEFAULT 0,
+    PRIMARY KEY(user_id, role)
+);
+CREATE TABLE IF NOT EXISTS roles(
+    key TEXT PRIMARY KEY, name TEXT, team TEXT,
+    price_olmos INTEGER DEFAULT 0, price_coin INTEGER DEFAULT 0,
+    action_text TEXT DEFAULT '', max_count INTEGER DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS groups(id INTEGER PRIMARY KEY, title TEXT);
+CREATE TABLE IF NOT EXISTS bonuses(
+    code TEXT PRIMARY KEY, olmos INTEGER DEFAULT 0,
+    coin INTEGER DEFAULT 0, role TEXT, uses INTEGER DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS bonus_used(code TEXT, user_id INTEGER, PRIMARY KEY(code,user_id));
+""")
+db.commit()
 
-ROLES = load("roles.json", {
-    "oddiy":("👤 Oddiy Odam",0,0),"mafiya":("🔪 Mafiya",0,0),"don":("👑 DON",0,10),
-    "doktor":("👨‍⚕️ Doktor",100,0),"sherif":("🕵️ Sherif",150,0),
-    "advokat":("👨‍⚖️ Advokat",120,0),"bomba":("💣 Bomba",200,0),
-    "manyak":("🤡 Manyak",0,12),"vampir":("🧛 Vampir",0,15),
-    "farishta":("😇 Farishta",0,20),"qoriqchi":("🦸 Qo'riqchi",180,0),
-    "qiz":("💃 Qiz",150,0),"folbin":("🔮 Folbin",200,0),
-    "jurnalist":("📰 Jurnalist",170,0),"qabr":("🪦 Qabr Qazuvchi",130,0),
-    "qorbobo":("🎅 Qorbobo",0,15),"konchi":("⛏️ Konchi",100,0),
-    "joker":("🤡 Joker",0,10),"minior":("💣 Minior",0,12),
-    "kimyogar":("🧪 Kimyogar",180,0),"bori":("🐺 Bo'ri",0,14),
-    "komissar":("🕵️ Komissar",150,0),"oshpaz":("👨‍🍳 Oshpaz",120,0),
-    "robin":("🏹 Robin Gud",0,15),"fotoparatchi":("📸 Fotoparatchi",150,0),
-    "janob":("🎖 Janob",200,0),
-})
-def save_roles(): json.dump(ROLES, open(path("roles.json"),"w"))
+for k, v in {
+    "majburiy_obuna": "0", "obuna_kanal": "",
+    "stars_narx": "10", "olmos_coin": "100",
+    "ref_olmos": "1", "ref_coin": "0", "ref_role": "",
+}.items():
+    cur.execute("INSERT OR IGNORE INTO settings VALUES(?,?)", (k, v))
+db.commit()
 
-ROLE_GROUP = {"oddiy":"tinch","doktor":"tinch","sherif":"tinch","advokat":"tinch","farishta":"tinch","qoriqchi":"tinch","qiz":"tinch","folbin":"tinch","jurnalist":"tinch","qabr":"tinch","qorbobo":"tinch","konchi":"tinch","oshpaz":"tinch","komissar":"tinch","fotoparatchi":"tinch","janob":"tinch","mafiya":"mafiya","don":"mafiya","vampir":"mafiya","bori":"mafiya","robin":"mafiya","manyak":"yakka","bomba":"yakka","joker":"yakka","minior":"yakka","kimyogar":"yakka"}
-NIGHT_TEXT = {"Don":"🤵🏻 Don o'ljasini tanladi.","Mafiya":"🔪 Mafiya o'ljasini tanladi.","Doktor":"👨‍⚕️ Doktor kimnidir davolashga ketdi.","Sherif":"🕵️ Sherif tekshirishga ketdi.","Qorbobo":"🎅🏻 Qorbobo kimgadir sovg'a berishga ketdi!","Komissar":"🕵🏼 Komissar yovuzlarni qidirishga ketdi!","Joker":"🤡 Joker hursandchilik qilishga ketdi!","Robin Gud":"🏹 Robin Gud nishonini tanladi!","Oshpaz":"👨🏼‍🍳 Oshpaz maxsus ovqatini olib ko'chaga chiqdi!","Konchi":"⛏️ Konchi kon qazishga ketdi!","Minior":"💣 Minior mina qo'yishga ketdi!","Kimyogar":"🧪 Kimyogar iksir tayyorlashga ketdi!","Bo'ri":"🐺 Bo'ri ovga chiqdi!","Vampir":"🧛 Vampir qon izlab ketdi!","Manyak":"🤡 Manyak ovga chiqdi!","Farishta":"😇 Farishta kimnidir himoya qilishga ketdi!","Folbin":"🔮 Folbin bashorat qilishga ketdi!","Fotoparatchi":"📸 Fotoparatchi suratga olishga ketdi!","Janob":"🎖 Janob o'z ishini boshladi!"}
+def get_setting(k):
+    r = cur.execute("SELECT value FROM settings WHERE key=?", (k,)).fetchone()
+    return r["value"] if r else ""
 
-game = {"on":False,"chat":None,"players":{},"phase":"","votes":{},"night":{},"day_num":0}
-lobby = {"msg_id":None,"chat_id":None,"players":{}}
-wait = {}
+def set_setting(k, v):
+    cur.execute("INSERT OR REPLACE INTO settings VALUES(?,?)", (k, str(v)))
+    db.commit()
 
-def is_group_admin(chat_id, user_id):
-    try: return bot.get_chat_member(chat_id, user_id).status in ["creator","administrator"]
-    except: return False
+def get_user(uid, username="", name=""):
+    cur.execute("INSERT OR IGNORE INTO users(id,username,name) VALUES(?,?,?)",
+                (uid, username, name))
+    cur.execute("UPDATE users SET username=?, name=? WHERE id=?", (username, name, uid))
+    db.commit()
+    return cur.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone()
 
-def main_kb():
-    kb=InlineKeyboardMarkup()
-    kb.add(InlineKeyboardButton("🛒  DO'KON", callback_data="shop"))
-    kb.add(InlineKeyboardButton("👤  MENING PROFILIM", callback_data="profile"))
-    kb.add(InlineKeyboardButton("🏆  TOP O'YINCHILAR", callback_data="top"))
-    kb.add(InlineKeyboardButton("🎁  SOVG'A YUBORISH", callback_data="give_menu"))
-    kb.add(InlineKeyboardButton("👥  DO'ST CHAQIRISH - PUL OLISH", callback_data="referal"))
-    kb.add(InlineKeyboardButton("🎁  KUNLIK BONUSNI OLISH", callback_data="bonus"))
-    kb.add(InlineKeyboardButton("🎁  PROMO-KOD KIRITISH", callback_data="promo"))
-    return kb
+def find_user(username):
+    return cur.execute("SELECT * FROM users WHERE lower(username)=lower(?)",
+                       (username.lstrip("@"),)).fetchone()
+
+def add_money(uid, field, amount):
+    cur.execute(f"UPDATE users SET {field}={field}+? WHERE id=?", (amount, uid))
+    db.commit()
+
+def add_role(uid, role, count=1):
+    cur.execute("""INSERT INTO user_roles VALUES(?,?,?)
+        ON CONFLICT(user_id,role) DO UPDATE SET count=count+?""",
+        (uid, role, count, count))
+    db.commit()
+
+def use_role(uid, role):
+    # faqat o'sha rolning o'zi berilgandagina chaqiriladi
+    cur.execute("UPDATE user_roles SET count=count-1 WHERE user_id=? AND role=? AND count>0",
+                (uid, role))
+    db.commit()
+    return cur.rowcount > 0
+
+def my_roles(uid):
+    return cur.execute("SELECT * FROM user_roles WHERE user_id=? AND count>0",
+                       (uid,)).fetchall()
+
+def is_admin(uid):
+    return uid == ADMIN_ID
+
+@dp.message(CommandStart())
+async def start_cmd(m: Message):
+    u = get_user(m.from_user.id, m.from_user.username or "", m.from_user.full_name)
+    if u["banned"]:
+        return await m.answer("🚫 Sen botdan banlangansan.")
+
+    parts = m.text.split()
+    if len(parts) > 1 and parts[1].isdigit():
+        ref_id = int(parts[1])
+        if ref_id != m.from_user.id and not u["referrer"]:
+            cur.execute("UPDATE users SET referrer=? WHERE id=?", (ref_id, m.from_user.id))
+            cur.execute("UPDATE users SET ref_count=ref_count+1 WHERE id=?", (ref_id,))
+            db.commit()
+            add_money(ref_id, "olmos", int(get_setting("ref_olmos") or 0))
+            add_money(ref_id, "coin", int(get_setting("ref_coin") or 0))
+            if get_setting("ref_role"):
+                add_role(ref_id, get_setting("ref_role"))
+
+    await m.answer(
+        f"👋 Salom, {m.from_user.full_name}!\n\n"
+        f"🤵🏼 Mafia botiga xush kelibsan.\n"
+        f"👤 Profil: /profile\n"
+        f"🔗 Referal havolang:\nhttps://t.me/{(await bot.me()).username}?start={m.from_user.id}"
+    )
+
+@dp.message(Command("profile"))
+async def profile_cmd(m: Message):
+    u = get_user(m.from_user.id, m.from_user.username or "", m.from_user.full_name)
+    roles = my_roles(m.from_user.id)
+    roles_text = "\n".join(f"• {r['role']}: {r['count']} ta" for r in roles) or "Yo'q"
+    await m.answer(
+        f"👤 <b>{u['name']}</b>\n"
+        f"🆔 ID: <code>{u['id']}</code>\n\n"
+        f"💵 Dollar: {u['dollar']}\n"
+        f"💎 Olmos: {u['olmos']}\n"
+        f"🪙 Coin: {u['coin']}\n\n"
+        f"🎮 O'yinlar: {u['oyin']}\n"
+        f"🏆 G'alabalar: {u['galaba']}\n"
+        f"👥 Referallar: {u['ref_count']}\n\n"
+        f"🎭 Rollarim:\n{roles_text}",
+        parse_mode="HTML"
+    )
+    class AdminState(StatesGroup):
+    waiting = State()
 
 def admin_kb():
-    kb=InlineKeyboardMarkup()
-    kb.add(InlineKeyboardButton("💰  PUL BERISH", callback_data="a_money"))
-    kb.add(InlineKeyboardButton("🎭  ROLLAR", callback_data="a_roles"))
-    kb.add(InlineKeyboardButton("🛒  HIMoya BUYUMLARI", callback_data="a_shop_items"))
-    kb.add(InlineKeyboardButton("🎁  HAMMA BONUSNI BOSHQARISH", callback_data="a_bonus"))
-    kb.add(InlineKeyboardButton("🛒  DO'KON NARX / KURS", callback_data="a_shop_set"))
-    kb.add(InlineKeyboardButton("📢  MAJBURIY OBUNA", callback_data="a_sub"))
-    kb.add(InlineKeyboardButton("🎁  PROMO-KOD YARATISH", callback_data="a_promo"))
-    kb.add(InlineKeyboardButton("📋  PROMO RO'YXATI", callback_data="promo_list"))
-    kb.add(InlineKeyboardButton("📢  HAMMAGA XABAR", callback_data="a_xabar"))
-    kb.add(InlineKeyboardButton("⚙️  O'YIN SOZLAMALARI", callback_data="a_settings"))
-    kb.add(InlineKeyboardButton("📊  STATISTIKA", callback_data="a_stat"))
-    kb.add(InlineKeyboardButton("🔙  ORQAGA", callback_data="back"))
-    return kb
+    obuna = "✅ Yoqilgan" if get_setting("majburiy_obuna") == "1" else "❌ O'chirilgan"
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="🚫 Ban", callback_data="adm:ban"),
+         InlineKeyboardButton(text="✅ Unban", callback_data="adm:unban")],
+        [InlineKeyboardButton(text="➕ Pul berish", callback_data="adm:add"),
+         InlineKeyboardButton(text="➖ Pul olish", callback_data="adm:sub")],
+        [InlineKeyboardButton(text="🎭 Rol berish", callback_data="adm:addrole"),
+         InlineKeyboardButton(text="🎭 Rol olish", callback_data="adm:subrole")],
+        [InlineKeyboardButton(text=f"📢 Majburiy obuna: {obuna}", callback_data="adm:subtoggle")],
+        [InlineKeyboardButton(text="📢 Kanal belgilash", callback_data="adm:subchannel")],
+        [InlineKeyboardButton(text="📊 Statistika", callback_data="adm:stats")],
+    ])
 
-def sub_kb():
-    kb=InlineKeyboardMarkup()
-    for ch in channels: kb.add(InlineKeyboardButton(f"📢  {ch} - OBUNA BO'LISH", url=f"https://t.me/{ch.replace('@','')}"))
-    kb.add(InlineKeyboardButton("✅  TEKSHIRISH", callback_data="check_sub"))
-    return kb
+@dp.message(Command("admin"))
+async def admin_cmd(m: Message):
+    if not is_admin(m.from_user.id):
+        return
+    await m.answer("🛠 <b>Admin panel</b>", reply_markup=admin_kb(), parse_mode="HTML")
 
-def check_sub(uid):
-    if not channels: return True
-    for ch in channels:
+@dp.callback_query(F.data.startswith("adm:"))
+async def admin_cb(c: CallbackQuery, state: FSMContext):
+    if not is_admin(c.from_user.id):
+        return await c.answer("Sen admin emassan", show_alert=True)
+    action = c.data.split(":")[1]
+
+    if action == "subtoggle":
+        new = "0" if get_setting("majburiy_obuna") == "1" else "1"
+        set_setting("majburiy_obuna", new)
+        await c.message.edit_reply_markup(reply_markup=admin_kb())
+        return await c.answer("O'zgartirildi ✅")
+
+    if action == "stats":
+        users = cur.execute("SELECT COUNT(*) n FROM users").fetchone()["n"]
+        banned = cur.execute("SELECT COUNT(*) n FROM users WHERE banned=1").fetchone()["n"]
+        groups = cur.execute("SELECT COUNT(*) n FROM groups").fetchone()["n"]
+        await c.message.answer(
+            f"📊 <b>Statistika</b>\n\n👥 Foydalanuvchilar: {users}\n"
+            f"🚫 Banlanganlar: {banned}\n💬 Guruhlar: {groups}",
+            parse_mode="HTML")
+        return await c.answer()
+
+    texts = {
+        "ban": "🚫 Banlanadigan username yoz:\nMasalan: <code>@username</code>",
+        "unban": "✅ Bandan chiqariladigan username yoz:\nMasalan: <code>@username</code>",
+        "add": "➕ Pul berish:\n<code>@username olmos 100</code>\nPul turlari: dollar, olmos, coin",
+        "sub": "➖ Pul olish:\n<code>@username olmos 100</code>\nPul turlari: dollar, olmos, coin",
+        "addrole": "🎭 Rol berish:\n<code>@username don 1</code>",
+        "subrole": "🎭 Rol olish:\n<code>@username don 1</code>",
+        "subchannel": "📢 Kanal username yoz:\nMasalan: <code>@kanalim</code>",
+    }
+    await state.set_state(AdminState.waiting)
+    await state.update_data(action=action)
+    await c.message.answer(texts[action], parse_mode="HTML")
+    await c.answer()
+
+@dp.message(AdminState.waiting)
+async def admin_input(m: Message, state: FSMContext):
+    if not is_admin(m.from_user.id):
+        return
+    action = (await state.get_data())["action"]
+    await state.clear()
+    p = m.text.split()
+
+    if action == "subchannel":
+        set_setting("obuna_kanal", p[0])
+        return await m.answer(f"✅ Kanal belgilandi: {p[0]}")
+
+    user = find_user(p[0])
+    if not user:
+        return await m.answer("❌ Bunday foydalanuvchi topilmadi. U avval botga /start bosgan bo'lishi kerak.")
+
+    if action in ("ban", "unban"):
+        cur.execute("UPDATE users SET banned=? WHERE id=?",
+                    (1 if action == "ban" else 0, user["id"]))
+        db.commit()
+        return await m.answer("🚫 Banlandi" if action == "ban" else "✅ Bandan chiqarildi")
+
+    if action in ("add", "sub"):
+        if len(p) < 3 or p[1] not in ("dollar", "olmos", "coin") or not p[2].isdigit():
+            return await m.answer("❌ Format: <code>@username olmos 100</code>", parse_mode="HTML")
+        amount = int(p[2]) if action == "add" else -int(p[2])
+        add_money(user["id"], p[1], amount)
+        return await m.answer(f"✅ {p[0]} ga {p[2]} {p[1]} {'berildi' if action=='add' else 'olindi'}")
+
+    if action in ("addrole", "subrole"):
+        if len(p) < 3 or not p[2].isdigit():
+            return await m.answer("❌ Format: <code>@username don 1</code>", parse_mode="HTML")
+        count = int(p[2]) if action == "addrole" else -int(p[2])
+        add_role(user["id"], p[1].lower(), count)
+        return await m.answer(f"✅ {p[0]}: {p[1]} roli {'berildi' if action=='addrole' else 'olindi'} ({p[2]} ta)")
+
+async def check_obuna(uid):
+    if get_setting("majburiy_obuna") != "1" or not get_setting("obuna_kanal"):
+        return True
+    try:
+        member = await bot.get_chat_member(get_setting("obuna_kanal"), uid)
+        return member.status not in ("left", "kicked")
+    except Exception:
+        return True
+DEFAULT_ROLES = [
+    # key, nomi, jamoa, olmos narxi, coin narxi, max soni
+    ("don",      "🤵🏻 Don",      "mafia", 50, 0,    1),
+    ("mafia",    "🤵🏼 Mafia",    "mafia", 30, 0,    3),
+    ("komissar", "🕵🏻 Komissar", "tinch", 40, 0,    1),
+    ("doktor",   "👨🏻‍⚕️ Doktor",   "tinch", 25, 0,    1),
+    ("tinch",    "👨🏻 Tinch",    "tinch", 0,  1000, 99),
+]
+for key, name, team, po, pc, mx in DEFAULT_ROLES:
+    cur.execute("INSERT OR IGNORE INTO roles(key,name,team,price_olmos,price_coin,max_count) VALUES(?,?,?,?,?,?)",
+                (key, name, team, po, pc, mx))
+db.commit()
+
+def get_role(key):
+    return cur.execute("SELECT * FROM roles WHERE key=?", (key,)).fetchone()
+
+def all_roles():
+    return cur.execute("SELECT * FROM roles").fetchall()
+
+# ---------- DO'KON ----------
+@dp.message(Command("shop"))
+async def shop_cmd(m: Message):
+    u = get_user(m.from_user.id, m.from_user.username or "", m.from_user.full_name)
+    if u["banned"]:
+        return await m.answer("🚫 Sen botdan banlangansan.")
+    if not await check_obuna(m.from_user.id):
+        return await m.answer(f"📢 Avval kanalga obuna bo'l: {get_setting('obuna_kanal')}")
+
+    rows = []
+    for r in all_roles():
+        if r["price_olmos"]:
+            rows.append([InlineKeyboardButton(
+                text=f"{r['name']} — {r['price_olmos']} 💎",
+                callback_data=f"buy:{r['key']}:olmos")])
+        if r["price_coin"]:
+            rows.append([InlineKeyboardButton(
+                text=f"{r['name']} — {r['price_coin']} 🪙",
+                callback_data=f"buy:{r['key']}:coin")])
+    await m.answer(
+        f"🛒 <b>Do'kon</b>\n\n💎 Olmosing: {u['olmos']}\n🪙 Coining: {u['coin']}\n\n"
+        f"Sotib olgan roling o'yinda aynan o'sha rol berilsagina sarflanadi.",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=rows),
+        parse_mode="HTML")
+
+@dp.callback_query(F.data.startswith("buy:"))
+async def buy_cb(c: CallbackQuery):
+    _, key, currency = c.data.split(":")
+    role = get_role(key)
+    u = get_user(c.from_user.id, c.from_user.username or "", c.from_user.full_name)
+    price = role["price_olmos"] if currency == "olmos" else role["price_coin"]
+
+    if u[currency] < price:
+        return await c.answer(f"❌ {currency} yetmaydi! Kerak: {price}, senda: {u[currency]}",
+                              show_alert=True)
+    add_money(c.from_user.id, currency, -price)
+    add_role(c.from_user.id, key, 1)
+    await c.answer(f"✅ {role['name']} sotib olindi!", show_alert=True)
+    await c.message.answer(f"✅ {role['name']} rolingga qo'shildi. /profile da ko'rishing mumkin.")
+
+@dp.message(Command("roles"))
+async def roles_cmd(m: Message):
+    text = "🎭 <b>Rollar</b>\n\n"
+    for r in all_roles():
+        narx = f"{r['price_olmos']} 💎" if r["price_olmos"] else f"{r['price_coin']} 🪙"
+        text += f"{r['name']} — {narx} (max {r['max_count']} ta)\n"
+    await m.answer(text, parse_mode="HTML")
+
+# ---------- ADMIN: ROL QO'SHISH / O'CHIRISH ----------
+@dp.message(Command("addrole"))
+async def addrole_cmd(m: Message):
+    # /addrole key Nomi jamoa max olmos coin
+    # masalan: /addrole qotil 🔪Qotil mafia 1 60 0
+    if not is_admin(m.from_user.id):
+        return
+    p = m.text.split()
+    if len(p) < 7:
+        return await m.answer(
+            "Format:\n<code>/addrole key Nomi jamoa max olmos coin</code>\n"
+            "Masalan:\n<code>/addrole qotil 🔪Qotil mafia 1 60 0</code>\n"
+            "Jamoa: mafia yoki tinch", parse_mode="HTML")
+    cur.execute("""INSERT OR REPLACE INTO roles(key,name,team,max_count,price_olmos,price_coin)
+                   VALUES(?,?,?,?,?,?)""",
+                (p[1].lower(), p[2], p[3].lower(), int(p[4]), int(p[5]), int(p[6])))
+    db.commit()
+    await m.answer(f"✅ Rol qo'shildi: {p[2]}")
+
+@dp.message(Command("delrole"))
+async def delrole_cmd(m: Message):
+    if not is_admin(m.from_user.id):
+        return
+    p = m.text.split()
+    if len(p) < 2:
+        return await m.answer("Format: <code>/delrole don</code>", parse_mode="HTML")
+    cur.execute("DELETE FROM roles WHERE key=?", (p[1].lower(),))
+    db.commit()
+    await m.answer("🗑 Rol o'chirildi" if cur.rowcount else "❌ Bunday rol yo'q")
+
+@dp.message(Command("setprice"))
+async def setprice_cmd(m: Message):
+    # /setprice don olmos 100
+    if not is_admin(m.from_user.id):
+        return
+    p = m.text.split()
+    if len(p) < 4 or p[2] not in ("olmos", "coin"):
+        return await m.answer("Format: <code>/setprice don olmos 100</code>", parse_mode="HTML")
+    cur.execute(f"UPDATE roles SET price_{p[2]}=? WHERE key=?", (int(p[3]), p[1].lower()))
+    db.commit()
+    await m.answer("✅ Narx o'zgartirildi" if cur.rowcount else "❌ Bunday rol yo'q")
+
+from aiogram.types import LabeledPrice, PreCheckoutQuery
+
+# ---------- ALMASHTIRISH: olmos -> coin ----------
+@dp.message(Command("exchange"))
+async def exchange_cmd(m: Message):
+    # /exchange 5  ->  5 olmos coin ga aylanadi
+    p = m.text.split()
+    rate = int(get_setting("olmos_coin") or 100)
+    if len(p) < 2 or not p[1].isdigit():
+        return await m.answer(
+            f"💱 1 💎 = {rate} 🪙\nFormat: <code>/exchange 5</code>", parse_mode="HTML")
+    amount = int(p[1])
+    u = get_user(m.from_user.id, m.from_user.username or "", m.from_user.full_name)
+    if u["olmos"] < amount:
+        return await m.answer(f"❌ Olmos yetmaydi. Senda: {u['olmos']} 💎")
+    add_money(m.from_user.id, "olmos", -amount)
+    add_money(m.from_user.id, "coin", amount * rate)
+    await m.answer(f"✅ {amount} 💎 → {amount * rate} 🪙 bo'ldi")
+
+# ---------- STARS BILAN OLMOS SOTIB OLISH ----------
+@dp.message(Command("stars"))
+async def stars_cmd(m: Message):
+    # /stars 10  ->  10 Stars to'laydi
+    p = m.text.split()
+    rate = int(get_setting("stars_narx") or 10)
+    if len(p) < 2 or not p[1].isdigit():
+        return await m.answer(
+            f"⭐ 1 Stars = {rate} 💎\nFormat: <code>/stars 10</code>", parse_mode="HTML")
+    stars = int(p[1])
+    await bot.send_invoice(
+        chat_id=m.chat.id,
+        title="💎 Olmos",
+        description=f"{stars} ⭐ = {stars * rate} 💎 olmos",
+        payload=f"olmos:{stars}",
+        currency="XTR",
+        prices=[LabeledPrice(label="Olmos", amount=stars)],
+    )
+
+@dp.pre_checkout_query()
+async def pre_checkout(q: PreCheckoutQuery):
+    await q.answer(ok=True)
+
+@dp.message(F.successful_payment)
+async def paid(m: Message):
+    stars = m.successful_payment.total_amount
+    rate = int(get_setting("stars_narx") or 10)
+    get_user(m.from_user.id, m.from_user.username or "", m.from_user.full_name)
+    add_money(m.from_user.id, "olmos", stars * rate)
+    await m.answer(f"✅ To'lov qabul qilindi!\n⭐ {stars} Stars → 💎 {stars * rate} olmos qo'shildi")
+
+# ---------- PUL BERISH ----------
+async def transfer(m: Message, username, currency, amount):
+    if amount <= 0:
+        return await m.answer("❌ Miqdor 0 dan katta bo'lishi kerak")
+    target = find_user(username)
+    if not target:
+        return await m.answer("❌ Bunday foydalanuvchi topilmadi, u avval /start bosgan bo'lishi kerak")
+    if target["id"] == m.from_user.id:
+        return await m.answer("❌ O'zingga bera olmaysan")
+    u = get_user(m.from_user.id, m.from_user.username or "", m.from_user.full_name)
+    if u[currency] < amount:
+        return await m.answer(f"❌ {currency} yetmaydi. Senda: {u[currency]}")
+    add_money(m.from_user.id, currency, -amount)
+    add_money(target["id"], currency, amount)
+    await m.answer(f"✅ {username} ga {amount} {currency} berildi")
+    try:
+        await bot.send_message(target["id"],
+            f"💸 {m.from_user.full_name} senga {amount} {currency} berdi!")
+    except Exception:
+        pass
+
+@dp.message(Command("give"))
+async def give_cmd(m: Message):
+    # /give @username olmos 10
+    p = m.text.split()
+    if len(p) < 4 or p[2] not in ("dollar", "olmos", "coin") or not p[3].isdigit():
+        return await m.answer("Format: <code>/give @username olmos 10</code>", parse_mode="HTML")
+    await transfer(m, p[1], p[2], int(p[3]))
+
+@dp.message(Command("coin"))
+async def coin_cmd(m: Message):
+    # /coin @username 100
+    p = m.text.split()
+    if len(p) < 3 or not p[2].isdigit():
+        return await m.answer("Format: <code>/coin @username 100</code>", parse_mode="HTML")
+    await transfer(m, p[1], "coin", int(p[2]))
+
+# ---------- ADMIN: KURSLAR ----------
+@dp.message(Command("setrate"))
+async def setrate_cmd(m: Message):
+    # /setrate stars 10   -> 1 Stars = 10 olmos
+    # /setrate coin 100   -> 1 olmos = 100 coin
+    if not is_admin(m.from_user.id):
+        return
+    p = m.text.split()
+    if len(p) < 3 or p[1] not in ("stars", "coin") or not p[2].isdigit():
+        return await m.answer(
+            "Format:\n<code>/setrate stars 10</code>\n<code>/setrate coin 100</code>",
+            parse_mode="HTML")
+    set_setting("stars_narx" if p[1] == "stars" else "olmos_coin", p[2])
+    await m.answer("✅ Kurs o'zgartirildi")
+    # ---------- BONUS KODLAR ----------
+@dp.message(Command("bonus"))
+async def bonus_cmd(m: Message):
+    # /bonus KOD
+    p = m.text.split()
+    if len(p) < 2:
+        return await m.answer("Format: <code>/bonus KOD</code>", parse_mode="HTML")
+    code = p[1].upper()
+    b = cur.execute("SELECT * FROM bonuses WHERE code=?", (code,)).fetchone()
+    if not b or b["uses"] <= 0:
+        return await m.answer("❌ Bunday bonus kod yo'q yoki tugagan")
+
+    used = cur.execute("SELECT 1 FROM bonus_used WHERE code=? AND user_id=?",
+                       (code, m.from_user.id)).fetchone()
+    if used:
+        return await m.answer("❌ Sen bu kodni allaqachon ishlatgansan")
+
+    get_user(m.from_user.id, m.from_user.username or "", m.from_user.full_name)
+    cur.execute("INSERT INTO bonus_used VALUES(?,?)", (code, m.from_user.id))
+    cur.execute("UPDATE bonuses SET uses=uses-1 WHERE code=?", (code,))
+    db.commit()
+
+    text = "🎁 <b>Bonus olindi!</b>\n"
+    if b["olmos"]:
+        add_money(m.from_user.id, "olmos", b["olmos"])
+        text += f"💎 +{b['olmos']} olmos\n"
+    if b["coin"]:
+        add_money(m.from_user.id, "coin", b["coin"])
+        text += f"🪙 +{b['coin']} coin\n"
+    if b["role"]:
+        add_role(m.from_user.id, b["role"], 1)
+        role = get_role(b["role"])
+        text += f"🎭 +1 {role['name'] if role else b['role']}\n"
+    await m.answer(text, parse_mode="HTML")
+
+@dp.message(Command("bonuscreate"))
+async def bonuscreate_cmd(m: Message):
+    # /bonuscreate KOD olmos coin rol uses
+    # rol kerak bo'lmasa - yozasan
+    # masalan: /bonuscreate MYTH2026 10 500 don 100
+    # masalan: /bonuscreate SOVGA 5 0 - 50
+    if not is_admin(m.from_user.id):
+        return
+    p = m.text.split()
+    if len(p) < 6:
+        return await m.answer(
+            "Format:\n<code>/bonuscreate KOD olmos coin rol uses</code>\n"
+            "Masalan:\n<code>/bonuscreate MYTH2026 10 500 don 100</code>\n"
+            "Rol kerak bo'lmasa <code>-</code> yozasan", parse_mode="HTML")
+    code = p[1].upper()
+    role = None if p[4] == "-" else p[4].lower()
+    cur.execute("INSERT OR REPLACE INTO bonuses VALUES(?,?,?,?,?)",
+                (code, int(p[2]), int(p[3]), role, int(p[5])))
+    db.commit()
+    await m.answer(f"✅ Bonus yaratildi: <code>{code}</code> ({p[5]} kishi olishi mumkin)",
+                   parse_mode="HTML")
+
+@dp.message(Command("bonuslist"))
+async def bonuslist_cmd(m: Message):
+    if not is_admin(m.from_user.id):
+        return
+    rows = cur.execute("SELECT * FROM bonuses").fetchall()
+    if not rows:
+        return await m.answer("Bonus kodlar yo'q")
+    text = "🎁 <b>Bonus kodlar</b>\n\n"
+    for b in rows:
+        text += (f"<code>{b['code']}</code> — 💎{b['olmos']} 🪙{b['coin']} "
+                 f"🎭{b['role'] or '-'} | qoldi: {b['uses']}\n")
+    await m.answer(text, parse_mode="HTML")
+
+@dp.message(Command("bonusdel"))
+async def bonusdel_cmd(m: Message):
+    if not is_admin(m.from_user.id):
+        return
+    p = m.text.split()
+    if len(p) < 2:
+        return await m.answer("Format: <code>/bonusdel KOD</code>", parse_mode="HTML")
+    cur.execute("DELETE FROM bonuses WHERE code=?", (p[1].upper(),))
+    db.commit()
+    await m.answer("🗑 Bonus o'chirildi" if cur.rowcount else "❌ Bunday kod yo'q")
+# ---------- O'YIN ----------
+games = {}  # chat_id -> o'yin ma'lumoti
+
+def alive_players(g):
+    return [uid for uid in g["players"] if uid in g["alive"]]
+
+def team_of(role_key):
+    r = get_role(role_key)
+    return r["team"] if r else "tinch"
+
+@dp.message(Command("game"))
+async def game_cmd(m: Message):
+    if m.chat.type == "private":
+        return await m.answer("🎮 O'yin guruhda boshlanadi, botni guruhga qo'sh")
+    cur.execute("INSERT OR IGNORE INTO groups VALUES(?,?)", (m.chat.id, m.chat.title or ""))
+    db.commit()
+    if m.chat.id in games:
+        return await m.answer("⚠️ Bu guruhda o'yin allaqachon bor. /stop bilan to'xtat")
+    games[m.chat.id] = {
+        "players": {}, "roles": {}, "alive": set(),
+        "state": "lobby", "votes": {}, "night": {},
+    }
+    kb = InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text="➕ O'yinga qo'shilish", callback_data="join")]])
+    await m.answer(
+        "🎮 <b>Mafia o'yini boshlanmoqda!</b>\n\n"
+        "Qo'shilish uchun tugmani bos.\n"
+        "Kamida 4 kishi kerak.\n"
+        "Boshlash: /boshlash",
+        reply_markup=kb, parse_mode="HTML")
+
+@dp.callback_query(F.data == "join")
+async def join_cb(c: CallbackQuery):
+    g = games.get(c.message.chat.id)
+    if not g or g["state"] != "lobby":
+        return await c.answer("O'yin topilmadi", show_alert=True)
+    u = get_user(c.from_user.id, c.from_user.username or "", c.from_user.full_name)
+    if u["banned"]:
+        return await c.answer("🚫 Sen banlangansan", show_alert=True)
+    if c.from_user.id in g["players"]:
+        return await c.answer("Sen allaqachon o'yindasan", show_alert=True)
+    g["players"][c.from_user.id] = c.from_user.full_name
+    await c.answer("✅ Qo'shilding!")
+    names = "\n".join(f"• {n}" for n in g["players"].values())
+    await c.message.answer(f"➕ {c.from_user.full_name} qo'shildi ({len(g['players'])} kishi)\n\n{names}")
+
+@dp.message(Command("stop"))
+async def stop_cmd(m: Message):
+    if m.chat.id in games:
+        del games[m.chat.id]
+        await m.answer("🛑 O'yin to'xtatildi")
+    else:
+        await m.answer("Bu guruhda o'yin yo'q")
+
+def make_slots(n):
+    mafia_total = max(1, n // 4)
+    slots = ["don"] + ["mafia"] * (mafia_total - 1)
+    if n >= 5:
+        slots.append("komissar")
+    if n >= 6:
+        slots.append("doktor")
+    while len(slots) < n:
+        slots.append("tinch")
+    return slots[:n]
+
+@dp.message(Command("boshlash"))
+async def boshlash_cmd(m: Message):
+    g = games.get(m.chat.id)
+    if not g or g["state"] != "lobby":
+        return await m.answer("Avval /game yoz")
+    players = list(g["players"].keys())
+    if len(players) < 4:
+        return await m.answer(f"❌ Kamida 4 kishi kerak, hozir {len(players)} kishi")
+
+    slots = make_slots(len(players))
+    assigned = {}
+    remaining = players[:]
+
+    # 1) Sotib olganlarga o'sha rol beriladi, faqat shunda sarflanadi
+    #    Masalan 2 kishi Don olgan bo'lsa, birinchisi Don, ikkinchisi Mafia bo'ladi
+    #    va ikkinchisining Doni kamaymaydi
+    for slot in slots[:]:
+        for uid in remaining[:]:
+            owned = {r["role"]: r["count"] for r in my_roles(uid)}
+            if owned.get(slot, 0) > 0:
+                assigned[uid] = slot
+                use_role(uid, slot)
+                remaining.remove(uid)
+                slots.remove(slot)
+                break
+
+    # 2) Qolganlarga tasodifiy rol
+    random.shuffle(slots)
+    random.shuffle(remaining)
+    for uid, slot in zip(remaining, slots):
+        assigned[uid] = slot
+
+    g["roles"] = assigned
+    g["alive"] = set(players)
+    g["state"] = "night"
+
+    for uid in players:
+        cur.execute("UPDATE users SET oyin=oyin+1 WHERE id=?", (uid,))
+    db.commit()
+
+    for uid, role_key in assigned.items():
+        role = get_role(role_key)
         try:
-            if bot.get_chat_member(ch, uid).status in ["left","kicked"]: return False
-        except: continue
+            await bot.send_message(uid,
+                f"🎭 Sening roling: <b>{role['name'] if role else role_key}</b>",
+                parse_mode="HTML")
+        except Exception:
+            await m.answer(f"⚠️ {g['players'][uid]} botga /start bosmagan, rolini ko'ra olmaydi")
+
+    await m.answer(
+        f"🎮 <b>O'yin boshlandi!</b> {len(players)} kishi qatnashyapti.\n"
+        f"Rollar shaxsiy xabarda yuborildi.\n\n🌙 Tun boshlandi...",
+        parse_mode="HTML")
+    await start_night(m.chat.id)
+# ---------- TUN ----------
+async def start_night(chat_id):
+    g = games.get(chat_id)
+    if not g:
+        return
+    g["state"] = "night"
+    g["night"] = {}
+    g["expected"] = set()
+
+    for uid in alive_players(g):
+        role = g["roles"][uid]
+        if role in ("don", "mafia"):
+            action, text = "kill", "🔫 Kimni o'ldiramiz?"
+        elif role == "komissar":
+            action, text = "check", "🕵🏻 Kimni tekshirasan?"
+        elif role == "doktor":
+            action, text = "heal", "👨🏻‍⚕️ Kimni davolaysan?"
+        else:
+            continue
+        targets = [t for t in alive_players(g) if t != uid]
+        if role == "doktor":
+            targets = alive_players(g)
+        kb = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text=g["players"][t],
+                                  callback_data=f"night:{action}:{t}:{chat_id}")]
+            for t in targets])
+        g["expected"].add(uid)
+        try:
+            await bot.send_message(uid, text, reply_markup=kb)
+        except Exception:
+            g["expected"].discard(uid)
+
+    if not g["expected"]:
+        await resolve_night(chat_id)
+
+@dp.callback_query(F.data.startswith("night:"))
+async def night_cb(c: CallbackQuery):
+    _, action, target, chat_id = c.data.split(":")
+    target, chat_id = int(target), int(chat_id)
+    g = games.get(chat_id)
+    if not g or g["state"] != "night" or c.from_user.id not in g["alive"]:
+        return await c.answer("Hozir harakat qilib bo'lmaydi", show_alert=True)
+
+    if action == "check":
+        team = team_of(g["roles"][target])
+        result = "🤵🏼 Mafia jamoasidan" if team == "mafia" else "👨🏻 Tinch jamoadan"
+        await c.message.answer(f"🕵🏻 {g['players'][target]} — {result}")
+
+    g["night"][c.from_user.id] = (action, target)
+    await c.answer("✅ Qabul qilindi")
+    await c.message.edit_reply_markup(reply_markup=None)
+
+    if g["expected"] <= set(g["night"].keys()):
+        await resolve_night(chat_id)
+
+async def resolve_night(chat_id):
+    g = games.get(chat_id)
+    if not g:
+        return
+    kill_target = None
+    heal_target = None
+
+    # Donning qarori ustun, bo'lmasa mafialar ko'pchiligi
+    mafia_votes = []
+    for uid, (action, target) in g["night"].items():
+        if action == "kill" and g["roles"][uid] == "don":
+            kill_target = target
+        elif action == "kill":
+            mafia_votes.append(target)
+        elif action == "heal":
+            heal_target = target
+    if kill_target is None and mafia_votes:
+        kill_target = max(set(mafia_votes), key=mafia_votes.count)
+
+    text = "☀️ <b>Kun boshlandi!</b>\n\n"
+    if kill_target and kill_target != heal_target:
+        g["alive"].discard(kill_target)
+        role = get_role(g["roles"][kill_target])
+        text += f"💀 Kechasi {g['players'][kill_target]} o'ldirildi. Roli: {role['name'] if role else ''}\n"
+    elif kill_target:
+        text += "👨🏻‍⚕️ Doktor kimnidir qutqarib qoldi, hech kim o'lmadi!\n"
+    else:
+        text += "🌙 Kechasi hech kim o'lmadi.\n"
+
+    await bot.send_message(chat_id, text, parse_mode="HTML")
+    if await check_win(chat_id):
+        return
+    await start_day(chat_id)
+
+# ---------- KUN: OVOZ BERISH ----------
+async def start_day(chat_id):
+    g = games[chat_id]
+    g["state"] = "day"
+    g["votes"] = {}
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text=g["players"][t], callback_data=f"vote:{t}:{chat_id}")]
+        for t in alive_players(g)])
+    await bot.send_message(chat_id,
+        "🗳 <b>Ovoz berish!</b> Kimni osamiz? Hamma ovoz bersin.",
+        reply_markup=kb, parse_mode="HTML")
+
+@dp.callback_query(F.data.startswith("vote:"))
+async def vote_cb(c: CallbackQuery):
+    _, target, chat_id = c.data.split(":")
+    target, chat_id = int(target), int(chat_id)
+    g = games.get(chat_id)
+    if not g or g["state"] != "day":
+        return await c.answer("Hozir ovoz berib bo'lmaydi", show_alert=True)
+    if c.from_user.id not in g["alive"]:
+        return await c.answer("Sen o'yinda emassan yoki o'lgansan", show_alert=True)
+    g["votes"][c.from_user.id] = target
+    await c.answer(f"✅ {g['players'][target]} ga ovoz berding")
+
+    if len(g["votes"]) >= len(g["alive"]):
+        counts = {}
+        for t in g["votes"].values():
+            counts[t] = counts.get(t, 0) + 1
+        lynched = max(counts, key=counts.get)
+        g["alive"].discard(lynched)
+        role = get_role(g["roles"][lynched])
+        await bot.send_message(chat_id,
+            f"⚖️ {g['players'][lynched]} osildi ({counts[lynched]} ovoz). "
+            f"Roli: {role['name'] if role else ''}")
+        if await check_win(chat_id):
+            return
+        await bot.send_message(chat_id, "🌙 Tun boshlandi...")
+        await start_night(chat_id)
+
+# ---------- G'ALABA ----------
+async def check_win(chat_id):
+    g = games.get(chat_id)
+    if not g:
+        return True
+    mafia = [u for u in g["alive"] if team_of(g["roles"][u]) == "mafia"]
+    tinch = [u for u in g["alive"] if team_of(g["roles"][u]) != "mafia"]
+
+    if mafia and len(mafia) < len(tinch):
+        return False
+    winner_team = "tinch" if not mafia else "mafia"
+    winners = [u for u in g["players"] if team_of(g["roles"][u]) == winner_team]
+
+    text = "🏆 <b>O'yin tugadi!</b>\n"
+    text += "👨🏻 Tinchlar g'alaba qozondi!\n\n" if winner_team == "tinch" \
+        else "🤵🏼 Mafialar g'alaba qozondi!\n\n"
+    for uid in g["players"]:
+        role = get_role(g["roles"][uid])
+        text += f"• {g['players'][uid]} — {role['name'] if role else g['roles'][uid]}\n"
+    text += "\n🎁 G'oliblar +100 🪙 oldi"
+    await bot.send_message(chat_id, text, parse_mode="HTML")
+
+    for uid in winners:
+        cur.execute("UPDATE users SET galaba=galaba+1 WHERE id=?", (uid,))
+        add_money(uid, "coin", 100)
+    db.commit()
+    del games[chat_id]
     return True
 
-def alive(): return {k:v for k,v in game["players"].items() if v["alive"]}
-
-# TUZATILGAN send_all - ikkala usul ham ishlaydi
-def send_all(text, kb=None, reply_markup=None):
-    markup = reply_markup or kb
-    if game["chat"]:
-        try: bot.send_message(game["chat"], text, reply_markup=markup)
-        except: pass
-
-def game_status_text():
-    al = alive()
-    tinch = sum(1 for p in al.values() if ROLE_GROUP.get(p["role"],"tinch")=="tinch" or CUSTOM_ROLES.get(p["role"],{}).get("group")=="tinch")
-    maf = sum(1 for p in al.values() if ROLE_GROUP.get(p["role"],"")=="mafiya" or CUSTOM_ROLES.get(p["role"],{}).get("group")=="mafiya")
-    yakka = len(al)-tinch-maf
-    txt = f"🎮 O'YIN - {game['day_num']}-KUN\n\n👥 Tirik o'yinchilar ({len(al)} ta):\n"
-    for pid, p in al.items(): txt += f"• {p['name']}\n"
-    txt += f"\n😇 Tinchlar - {tinch}\n🔪 Mafiyalar - {maf}\n👤 Yakkalar - {yakka}\n📊 Jami: {len(al)}"
-    return txt
-
-def check_win():
-    al=alive()
-    maf=[p for p in al.values() if ROLE_GROUP.get(p["role"],"")=="mafiya" or CUSTOM_ROLES.get(p["role"],{}).get("group")=="mafiya"]
-    odd=[p for p in al.values() if ROLE_GROUP.get(p["role"],"")!="mafiya" and CUSTOM_ROLES.get(p["role"],{}).get("group")!="mafiya"]
-    if not maf:
-        for pid in al:
-            u=get_user(pid); u["win"]+=1; u["tanga"]+=sett["win_tanga"]; u["olmoz"]+=sett["win_olmoz"]; u["all_games"]+=1
-        sett["total_games"]=sett.get("total_games",0)+1; save()
-        send_all(f"🎉 ODDIY ODAMLAR YUTDI!\n\nHar biriga +{sett['win_tanga']} 🪙 +{sett['win_olmoz']} 💎"); game["on"]=False; game["players"]={}; lobby["players"]={}; return True
-    if len(maf) >= len(odd):
-        for pid in al:
-            if ROLE_GROUP.get(game["players"][pid]["role"],"")=="mafiya":
-                u=get_user(pid); u["win"]+=1; u["tanga"]+=sett["win_tanga"]; u["olmoz"]+=sett["win_olmoz"]; u["all_games"]+=1
-        sett["total_games"]=sett.get("total_games",0)+1; save()
-        send_all(f"🔪 MAFIYA YUTDI!\n\nMafiya jamoasiga +{sett['win_tanga']} 🪙 +{sett['win_olmoz']} 💎"); game["on"]=False; game["players"]={}; lobby["players"]={}; return True
-    return False
-
-def lobby_text():
-    txt="🎮 MAFIYA O'YINI BOSHLANMOQDA!\n\n"
-    if lobby["players"]:
-        txt+=f"👥 Ishtirokchilar ({len(lobby['players'])} ta):\n"
-        for uid, uname in lobby["players"].items(): txt+=f"{uname}\n"
-    else: txt+="👥 Ishtirokchilar: Hali hech kim yo'q!\n"
-    txt+=f"\nMinimalka: {sett['min_players']} ta\nBoshlash: /start_game"
-    return txt
-
-def lobby_kb():
-    kb=InlineKeyboardMarkup()
-    kb.add(InlineKeyboardButton("➕  QO'SHILISH", callback_data="lobby_join_btn"))
-    kb.add(InlineKeyboardButton("🎮  BOTGA O'TISH", url=f"https://t.me/{BOT_USERNAME}?start=join_{lobby.get('chat_id',0)}"))
-    return kb
-# === BITTA CALLBACK - HAMMA KNOPKA SHU YERDA ===
-@bot.callback_query_handler(func=lambda c: True)
-def all_callbacks(c):
-    uid=str(c.from_user.id); u=get_user(c.from_user.id, c.from_user.first_name); d=c.data
-    try:
-        if d=="check_sub":
-            if check_sub(c.from_user.id): bot.edit_message_text("✅ Obuna bo'lding!", c.message.chat.id, c.message.message_id, reply_markup=main_kb())
-            else: bot.answer_callback_query(c.id, "Hali hamma kanalga obuna bo'lmading! ⚠️")
-            return
-        if d=="back":
-            bot.edit_message_text(f"🔥 MYTH MAFIYA\n\n🪙 {u['tanga']} | 💎 {u['olmoz']}", c.message.chat.id, c.message.message_id, reply_markup=main_kb()); return
-        if d=="profile":
-            roles_txt=""
-            if u.get("active_roles"):
-                for i,r in enumerate(u.get("active_roles",[]),1): roles_txt+=f"{i}. {r}\n"
-            else: roles_txt="Yo'q"
-            txt=(f"👤 {u['name']}\n\n💵 Dollar: {u.get('tanga',0)}\n💎 Olmos: {u.get('olmoz',0)}\n💰 Oltin: {u.get('oltin',0)}\n\n🛡 Himoya: {u.get('himoya',0)}\n📁 Hujjat: {u.get('hujjat',0)}\n⚖️ Osishdan himoya qilish: {u.get('osish_himoya',0)}\n⛑️ Qotildan himoya: {u.get('qotil_himoya',0)}\n🔫 Miltiq: {u.get('miltiq',0)}\n💊 Doridan himoya: {u.get('dori_himoya',0)}\n🎭 Maska: {u.get('maska',0)}\n🪤 Sirpanishdan himoya: {u.get('sirpanish_himoya',0)}\n🔰 Geroydan himoya: {u.get('geroy_himoya',0)}\n\n🎯 G‘alaba: {u.get('win',0)}\n🎲 Barcha o‘yinlar: {u.get('all_games',0)}\n\n🃏 Faol rollar:\n{roles_txt}")
-            bot.edit_message_text(txt, c.message.chat.id, c.message.message_id, reply_markup=main_kb()); return
-        if d=="shop":
-            kb=InlineKeyboardMarkup()
-            kb.add(InlineKeyboardButton("🎭 ROLLAR", callback_data="shop_roles"))
-            kb.add(InlineKeyboardButton("🛡 HIMoya BUYUMLARI", callback_data="shop_items"))
-            kb.add(InlineKeyboardButton(f"💰 TANGA - {sett['buy_tanga_amount']} 🪙 = {sett['buy_tanga_stars']} ⭐", callback_data="shop_buy_tanga"))
-            kb.add(InlineKeyboardButton(f"💎 ALMAZ - {sett['buy_olmoz_amount']} 💎 = {sett['buy_olmoz_stars']} ⭐", callback_data="shop_buy_olmoz"))
-            kb.add(InlineKeyboardButton("🔄 ALMASHTIRISH", callback_data="shop_exchange"))
-            kb.add(InlineKeyboardButton("🔙 ORQAGA", callback_data="back"))
-            bot.edit_message_text(f"🛒 DO'KON\n\n🪙 {u['tanga']} | 💎 {u['olmoz']}", c.message.chat.id, c.message.message_id, reply_markup=kb); return
-        if d=="shop_roles":
-            kb=InlineKeyboardMarkup()
-            for k,(name,t,o) in ROLES.items():
-                price=f"{t} 🪙" if t else f"{o} 💎" if o else "TEKIN"
-                kb.add(InlineKeyboardButton(f"{name} - {price}", callback_data=f"buy_{k}"))
-            for k,v in CUSTOM_ROLES.items():
-                if v.get("in_shop"): kb.add(InlineKeyboardButton(f"{v['name']} - {v['price']} {v['price_type']}", callback_data=f"buy_custom_{k}"))
-            kb.add(InlineKeyboardButton("🔙 ORQAGA", callback_data="shop"))
-            bot.edit_message_text("🛒 DO'KON - ROLLAR:", c.message.chat.id, c.message.message_id, reply_markup=kb); return
-        if d.startswith("buy_"):
-            k=d[4:]
-            if k.startswith("custom_"):
-                ck=k[7:]; v=CUSTOM_ROLES[ck]
-                if v["price_type"]=="tanga" and u["tanga"]>=v["price"]: u["tanga"]-=v["price"]; u["role_buy"]=ck
-                elif v["price_type"]=="olmoz" and u["olmoz"]>=v["price"]: u["olmoz"]-=v["price"]; u["role_buy"]=ck
-                elif v["price_type"]=="free": u["role_buy"]=ck
-                else: bot.answer_callback_query(c.id, "Puling yetmaydi! ⚠️"); return
-                if v["name"] not in u.get("active_roles",[]): u.setdefault("active_roles",[]).append(v["name"])
-                save(); bot.answer_callback_query(c.id, "Sotib olding! ✅"); return
-            if k in ROLES:
-                name,t,o=ROLES[k]
-                if u["tanga"]<t or u["olmoz"]<o: bot.answer_callback_query(c.id, "Puling yetmaydi! ⚠️"); return
-                u["tanga"]-=t; u["olmoz"]-=o; u["role_buy"]=k
-                if name not in u.get("active_roles",[]): u.setdefault("active_roles",[]).append(name)
-                save(); bot.answer_callback_query(c.id, f"{name} ni sotib olding! 🎉")
-            return
-        if d=="shop_items":
-            kb=InlineKeyboardMarkup()
-            for k,v in SHOP_ITEMS.items():
-                if not v["on"]: continue
-                price=f"{v['price']} 🪙" if v["type"]=="tanga" else f"{v['price']} 💎"
-                kb.add(InlineKeyboardButton(f"{v['name']} - {price}", callback_data=f"buyitem_{k}"))
-            kb.add(InlineKeyboardButton("🔙 ORQAGA", callback_data="shop"))
-            bot.edit_message_text("🛒 HIMoya BUYUMLARI:", c.message.chat.id, c.message.message_id, reply_markup=kb); return
-        if d.startswith("buyitem_"):
-            k=d[8:]; v=SHOP_ITEMS[k]
-            if v["type"]=="tanga":
-                if u["tanga"]<v["price"]: bot.answer_callback_query(c.id, "Tanga yetmaydi!"); return
-                u["tanga"]-=v["price"]
-            else:
-                if u["olmoz"]<v["price"]: bot.answer_callback_query(c.id, "Olmos yetmaydi!"); return
-                u["olmoz"]-=v["price"]
-            u[k]=u.get(k,0)+1; save(); bot.answer_callback_query(c.id, f"{v['name']} sotib olding! ✅"); return
-        if d=="shop_buy_tanga":
-            kb=InlineKeyboardMarkup(); kb.add(InlineKeyboardButton(f"✅ SOTIB OLISH - {sett['buy_tanga_stars']} ⭐", callback_data="confirm_buy_tanga")); kb.add(InlineKeyboardButton("🔙 ORQAGA", callback_data="shop"))
-            bot.edit_message_text(f"💰 TANGA\n{sett['buy_tanga_amount']} 🪙 = {sett['buy_tanga_stars']} ⭐", c.message.chat.id, c.message.message_id, reply_markup=kb); return
-        if d=="shop_buy_olmoz":
-            kb=InlineKeyboardMarkup(); kb.add(InlineKeyboardButton(f"✅ SOTIB OLISH - {sett['buy_olmoz_stars']} ⭐", callback_data="confirm_buy_olmoz")); kb.add(InlineKeyboardButton("🔙 ORQAGA", callback_data="shop"))
-            bot.edit_message_text(f"💎 ALMAZ\n{sett['buy_olmoz_amount']} 💎 = {sett['buy_olmoz_stars']} ⭐", c.message.chat.id, c.message.message_id, reply_markup=kb); return
-        if d=="confirm_buy_tanga":
-            bot.send_invoice(c.message.chat.id, title="Tanga sotib olish", description=f"{sett['buy_tanga_amount']} tanga", invoice_payload=f"buy_tanga_{uid}", provider_token="", currency="XTR", prices=[telebot.types.LabeledPrice("Tanga", sett['buy_tanga_stars'])]); return
-        if d=="confirm_buy_olmoz":
-            bot.send_invoice(c.message.chat.id, title="Almaz sotib olish", description=f"{sett['buy_olmoz_amount']} almaz", invoice_payload=f"buy_olmoz_{uid}", provider_token="", currency="XTR", prices=[telebot.types.LabeledPrice("Almaz", sett['buy_olmoz_stars'])]); return
-        if d=="shop_exchange":
-            kb=InlineKeyboardMarkup()
-            kb.add(InlineKeyboardButton(f"🪙 → 💎 {sett['tanga_to_olmoz']} 🪙 = 1 💎", callback_data="ex_t2o"))
-            kb.add(InlineKeyboardButton(f"💎 → 🪙 1 💎 = {sett['olmoz_to_tanga']} 🪙", callback_data="ex_o2t"))
-            kb.add(InlineKeyboardButton("🔙 ORQAGA", callback_data="shop"))
-            bot.edit_message_text(f"🔄 ALMASHTIRISH\n\n🪙 {u['tanga']} | 💎 {u['olmoz']}", c.message.chat.id, c.message.message_id, reply_markup=kb); return
-        if d=="ex_t2o": bot.send_message(c.message.chat.id, "Necha 💎 olmoqchisan? Raqam yoz!"); wait[c.from_user.id]="ex_t2o_amount"; return
-        if d=="ex_o2t": bot.send_message(c.message.chat.id, "Necha 💎 almashtirasan? Raqam yoz!"); wait[c.from_user.id]="ex_o2t_amount"; return
-        if d=="top":
-            kb=InlineKeyboardMarkup()
-            kb.add(InlineKeyboardButton("🏆 Top Yutganlar", callback_data="top_wins"))
-            kb.add(InlineKeyboardButton("👥 Top Guruhlar", callback_data="top_groups"))
-            kb.add(InlineKeyboardButton("🪙 Top Pul", callback_data="top_coins"))
-            kb.add(InlineKeyboardButton("💎 Top Olmos", callback_data="top_diam"))
-            kb.add(InlineKeyboardButton("🔙 ORQAGA", callback_data="back"))
-            bot.edit_message_text("🏆 TOP10 - Tanla:", c.message.chat.id, c.message.message_id, reply_markup=kb); return
-        if d.startswith("top_"):
-            if d=="top_wins": top=sorted(users.items(), key=lambda x: x[1].get("win",0), reverse=True)[:10]; txt="🏆 TOP YUTGANLAR:\n\n"; key="win"; unit="ta"
-            elif d=="top_coins": top=sorted(users.items(), key=lambda x: x[1].get("tanga",0), reverse=True)[:10]; txt="🪙 TOP PUL:\n\n"; key="tanga"; unit="🪙"
-            elif d=="top_diam": top=sorted(users.items(), key=lambda x: x[1].get("olmoz",0), reverse=True)[:10]; txt="💎 TOP OLMOS:\n\n"; key="olmoz"; unit="💎"
-            elif d=="top_groups": top=sorted(users.items(), key=lambda x: x[1].get("group_wins",0), reverse=True)[:10]; txt="👥 TOP GURUHLAR:\n\n"; key="group_wins"; unit="ta"
-            else: return
-            for i,(k,v) in enumerate(top,1): txt+=f"{i}. {v['name']} - {v.get(key,0)} {unit}\n"
-            kb=InlineKeyboardMarkup(); kb.add(InlineKeyboardButton("🔙 ORQAGA", callback_data="top"))
-            bot.edit_message_text(txt, c.message.chat.id, c.message.message_id, reply_markup=kb); return
-        if d=="bonus":
-            today=str(datetime.date.today())
-            if u["last"]==today: bot.answer_callback_query(c.id, "Bugungi bonusni olding!"); return
-            u["day"]=u["day"]+1 if u["day"]<7 else 1
-            bonus=sett["bonus7"] if u["day"]==7 else sett["bonus1"]+(u["day"]-1)*5
-            u["tanga"]+=bonus; u["olmoz"]+=1; u["last"]=today; save()
-            bot.edit_message_text(f"🎁 BONUS!\n\n{u['day']}-kun: +{bonus} 🪙 +1 💎", c.message.chat.id, c.message.message_id, reply_markup=main_kb()); return
-        if d=="promo": bot.send_message(c.message.chat.id, "Promo-kodni yoz:\n/promo MYTH777"); bot.answer_callback_query(c.id); return
-        if d=="referal":
-            link=f"https://t.me/{BOT_USERNAME}?start={uid}"
-            txt=f"👥 DO'ST CHAQIRISH!\n\n🔗 Link:\n{link}\n\n💰 Har bir do'st: +{sett['ref_tanga']} 🪙 +{sett['ref_olmoz']} 💎\nYangi kelganga: +{sett.get('ref_new_tanga',20)} 🪙 +{sett.get('ref_new_olmoz',1)} 💎"
-            bot.edit_message_text(txt, c.message.chat.id, c.message.message_id, reply_markup=main_kb()); return
-        if d=="give_menu": bot.send_message(c.message.chat.id, "🎁 Sovg'a:\n🪙 /send @user 100\n💎 /give @user 10"); bot.answer_callback_query(c.id); return
-        if d=="lobby_join_btn":
-            uname=f"@{c.from_user.username}" if c.from_user.username else c.from_user.first_name
-            if c.from_user.id not in lobby["players"]:
-                lobby["players"][c.from_user.id]=uname; game["players"][c.from_user.id]={"name":c.from_user.first_name,"role":None,"alive":True}
-                bot.edit_message_text(lobby_text(), c.message.chat.id, c.message.message_id, reply_markup=lobby_kb())
-                bot.answer_callback_query(c.id, "Qo'shilding! ✅")
-            else: bot.answer_callback_query(c.id, "Allaqachon qo'shilgansan!")
-            return
-        if d.startswith("night_"):
-            target=int(d[6:]); role=game["players"].get(c.from_user.id,{}).get("role")
-            if role in CUSTOM_ROLES: send_all(CUSTOM_ROLES[role]["night_text"])
-            elif role in ROLES:
-                rname=ROLES[role][0]
-                if rname in NIGHT_TEXT: send_all(NIGHT_TEXT[rname])
-            if role in ["mafiya","don","vampir","bori","manyak","kimyogar"] or CUSTOM_ROLES.get(role,{}).get("ability")=="killer":
-                game["night"]["mafiya"]=target; bot.answer_callback_query(c.id, "Tanlading! ✅")
-                if "doktor" in game["night"] or not any(p["role"]=="doktor" for p in game["players"].values()): finish_night()
-                return
-            elif role=="doktor" or CUSTOM_ROLES.get(role,{}).get("ability")=="healer":
-                game["night"]["doktor"]=target; bot.answer_callback_query(c.id, "Davolading! ✅")
-                if "mafiya" in game["night"]: finish_night()
-                return
-            # YANGISI - TO'G'RI, faqat tanlaydi, bilmaydi!
-            elif role in ["sherif","komissar","folbin"] or CUSTOM_ROLES.get(role,{}).get("ability")=="checker":
-                game["night"]["checker"] = target  # Faqat tanlagani yoziladi, rol yozilmaydi!
-                bot.answer_callback_query(c.id, "Tanlading! ✅")
-                try:
-                    bot.edit_message_text(
-                       f"✅ Tanlading: {game['players'][target]['name']}\n\nKut, tun tugashini kuta tur...",
-                       c.message.chat.id, c.message.message_id
-                    )
-                except: pass
-                return
-            
-        if d.startswith("vote_"):
-            target=int(d[5:])
-            if game["phase"]!="day": return
-            if c.from_user.id not in alive(): bot.answer_callback_query(c.id, "Sen o'lgansan!"); return
-            game["votes"][c.from_user.id]=target; bot.answer_callback_query(c.id, "Ovoz berding! ✅")
-            bot.edit_message_text(f"✅ Ovozing qabul qilindi!\nTanlading: {game['players'][target]['name']}", c.message.chat.id, c.message.message_id); return
-        # ADMIN
-        if d=="a_back": bot.edit_message_text("👑 ADMIN PANEL", c.message.chat.id, c.message.message_id, reply_markup=admin_kb()); return
-        if d=="a_roles":
-            kb=InlineKeyboardMarkup()
-            kb.add(InlineKeyboardButton("➕ YARATISH", callback_data="role_create"))
-            kb.add(InlineKeyboardButton("➖ O'CHIRISH", callback_data="role_delete_list"))
-            kb.add(InlineKeyboardButton("📋 RO'YXAT", callback_data="role_list"))
-            kb.add(InlineKeyboardButton("🔙 ORQAGA", callback_data="a_back"))
-            bot.edit_message_text(f"🎭 ROLLAR\nJami: {len(ROLES)+len(CUSTOM_ROLES)} ta", c.message.chat.id, c.message.message_id, reply_markup=kb); return
-        if d=="role_create": bot.send_message(c.message.chat.id, "🃏 1/7 - Rol nomini yoz!"); wait[c.from_user.id]="new_role_name"; bot.answer_callback_query(c.id); return
-        if d.startswith("role_group_"):
-            tmp=wait.get(c.from_user.id,{})
-            if isinstance(tmp,dict): tmp["group"]=d.replace("role_group_","")
-            kb=InlineKeyboardMarkup()
-            kb.add(InlineKeyboardButton("🪙 Tanga", callback_data="role_price_tanga"))
-            kb.add(InlineKeyboardButton("💎 Olmos", callback_data="role_price_olmoz"))
-            kb.add(InlineKeyboardButton("🆓 Tekin", callback_data="role_price_free"))
-            bot.edit_message_text(f"Rol: {tmp.get('name')}\n3/7 - Narxi nimada?", c.message.chat.id, c.message.message_id, reply_markup=kb); return
-        if d.startswith("role_price_"):
-            tmp=wait.get(c.from_user.id,{}); tmp["price_type"]=d.replace("role_price_","")
-            if tmp["price_type"]=="free": tmp["price"]=0; tmp["step"]="night_text"; bot.send_message(c.message.chat.id, "4/7 - Tun matnini yoz!"); return
-            tmp["step"]="price"; bot.send_message(c.message.chat.id, "Narxini yoz! Masalan: 200"); return
-        if d.startswith("role_ability_"):
-            tmp=wait.get(c.from_user.id,{}); tmp["ability"]=d.replace("role_ability_",""); tmp["step"]="desc"; bot.send_message(c.message.chat.id, "6/7 - Tavsifini yoz!"); return
-        if d.startswith("role_shop_"):
-            tmp=wait.get(c.from_user.id,{}); in_shop=d.replace("role_shop_","")=="yes"
-            key=tmp["name"].lower().replace(" ","_")
-            CUSTOM_ROLES[key]={"name":tmp["name"],"group":tmp["group"],"price_type":tmp["price_type"],"price":tmp.get("price",0),"night_text":tmp["night_text"],"ability":tmp["ability"],"desc":tmp["desc"],"in_shop":in_shop}
-            save(); wait.pop(c.from_user.id,None)
-            bot.edit_message_text(f"✅ ROL YARATILDI!\n🎭 {tmp['name']}\n👥 {tmp['group']} | 💰 {tmp.get('price',0)} {tmp['price_type']} | ⚡ {tmp['ability']}", c.message.chat.id, c.message.message_id, reply_markup=admin_kb()); return
-        if d=="role_delete_list":
-            kb=InlineKeyboardMarkup()
-            for k,(name,t,o) in ROLES.items(): kb.add(InlineKeyboardButton(f"❌ {name}", callback_data=f"role_del_confirm_{k}"))
-            for k,v in CUSTOM_ROLES.items(): kb.add(InlineKeyboardButton(f"❌ {v['name']}", callback_data=f"role_del_confirm_{k}"))
-            kb.add(InlineKeyboardButton("🔙 ORQAGA", callback_data="a_roles"))
-            bot.edit_message_text("➖ Qaysini o'chirasiz?", c.message.chat.id, c.message.message_id, reply_markup=kb); return
-        if d.startswith("role_del_confirm_"):
-            key=d.replace("role_del_confirm_","")
-            name=ROLES.get(key,("",0,0))[0] if key in ROLES else CUSTOM_ROLES.get(key,{}).get("name",key)
-            kb=InlineKeyboardMarkup()
-            kb.add(InlineKeyboardButton("✅ HA, O'CHIR", callback_data=f"role_del_yes_{key}"))
-            kb.add(InlineKeyboardButton("❌ YO'Q", callback_data="role_delete_list"))
-            bot.edit_message_text(f"Rostdan {name} ni o'chirasizmi?", c.message.chat.id, c.message.message_id, reply_markup=kb); return
-        if d.startswith("role_del_yes_"):
-            key=d.replace("role_del_yes_","")
-            if key in CUSTOM_ROLES: del CUSTOM_ROLES[key]
-            elif key in ROLES: del ROLES[key]; save_roles()
-            save(); bot.answer_callback_query(c.id, "O'chirildi! ✅")
-            bot.edit_message_text(f"✅ {key} o'chirildi!", c.message.chat.id, c.message.message_id, reply_markup=admin_kb()); return
-        if d=="role_list":
-            txt="📋 HAMMA ROLLAR:\n\n"
-            for k,(name,t,o) in ROLES.items(): txt+=f"{name} - {t}🪙 {o}💎\n"
-            for k,v in CUSTOM_ROLES.items(): txt+=f"{v['name']} - {v['price']} {v['price_type']} | {v['group']}\n"
-            kb=InlineKeyboardMarkup(); kb.add(InlineKeyboardButton("🔙 ORQAGA", callback_data="a_roles"))
-            bot.edit_message_text(txt, c.message.chat.id, c.message.message_id, reply_markup=kb); return
-        if d=="a_money": bot.send_message(c.message.chat.id, "💰 /money @user 100 deb yoz!"); return
-        if d=="a_promo": bot.send_message(c.message.chat.id, "🎁 Yangi promo kodni yoz! Masalan: MYTH777"); wait[c.from_user.id]="promo_code"; return
-        if d=="promo_list":
-            kb=InlineKeyboardMarkup(); txt="📋 PROMO RO'YXATI:\n\n"
-            for code,v in promos.items():
-                if isinstance(v,dict): txt+=f"{code} - {v['type']} {v.get('value',0)} {v.get('role','')}\n"
-                else: txt+=f"{code} - {v} 🪙\n"
-                kb.add(InlineKeyboardButton(f"❌ {code}", callback_data=f"promo_del_{code}"))
-            kb.add(InlineKeyboardButton("🔙 ORQAGA", callback_data="a_back"))
-            bot.edit_message_text(txt, c.message.chat.id, c.message.message_id, reply_markup=kb); return
-        if d.startswith("promo_del_"):
-            code=d.replace("promo_del_","")
-            if code in promos: del promos[code]; save()
-            bot.answer_callback_query(c.id, "O'chirildi! ✅"); return
-        if d.startswith("promo_type_"):
-            tmp=wait.get(c.from_user.id,{})
-            if isinstance(tmp,dict): tmp["type"]=d.replace("promo_type_",""); tmp["promo_step"]="value"
-            if tmp["type"]=="rol":
-                kb=InlineKeyboardMarkup()
-                for k,(name,t,o) in ROLES.items(): kb.add(InlineKeyboardButton(name, callback_data=f"promo_role_{k}"))
-                bot.edit_message_text("Qaysi rol berilsin?", c.message.chat.id, c.message.message_id, reply_markup=kb); return
-            bot.send_message(c.message.chat.id, "Nechta berilsin? Raqam yoz!"); return
-        if d.startswith("promo_role_"):
-            rk=d.replace("promo_role_",""); tmp=wait.get(c.from_user.id,{}); code=tmp.get("code","").upper()
-            promos[code]={"type":"rol","value":0,"role":rk}; save(); wait.pop(c.from_user.id,None)
-            bot.edit_message_text(f"✅ Promo: {code} = 🎭 {rk}", c.message.chat.id, c.message.message_id, reply_markup=admin_kb()); return
-        if d=="a_sub":
-            txt="📢 MAJBURIY OBUNA\n\n"
-            for ch in channels: txt+=f"- {ch}\n"
-            txt+=f"\nQo'shish: /addch @kanal\nO'chirish: /delch @kanal"
-            bot.edit_message_text(txt, c.message.chat.id, c.message.message_id, reply_markup=admin_kb()); return
-        if d=="a_stat":
-            total_tanga=sum(v.get("tanga",0) for v in users.values()); total_olmoz=sum(v.get("olmoz",0) for v in users.values())
-            bot.edit_message_text(f"📊 STATISTIKA:\n\n👥 Jami: {len(users)} ta\n🎮 Jami o'yin: {sett.get('total_games',0)}\n💰 Jami tanga: {total_tanga} 🪙\n💎 Jami almaz: {total_olmoz} 💎", c.message.chat.id, c.message.message_id, reply_markup=admin_kb()); return
-        if d=="a_bonus":
-            kb=InlineKeyboardMarkup()
-            kb.add(InlineKeyboardButton(f"📅 1-kun: {sett['bonus1']} 🪙", callback_data="a_bonus1_edit"))
-            kb.add(InlineKeyboardButton(f"📅 7-kun: {sett['bonus7']} 🪙", callback_data="a_bonus7_edit"))
-            kb.add(InlineKeyboardButton("🔙 ORQAGA", callback_data="a_back"))
-            bot.edit_message_text("🎁 BONUS BOSHQARISH", c.message.chat.id, c.message.message_id, reply_markup=kb); return
-        if d=="a_bonus1_edit": bot.send_message(c.message.chat.id, "1-kun bonusini yoz!"); wait[c.from_user.id]="bonus1"; return
-        if d=="a_bonus7_edit": bot.send_message(c.message.chat.id, "7-kun bonusini yoz!"); wait[c.from_user.id]="bonus7"; return
-        if d=="a_shop_items":
-            kb=InlineKeyboardMarkup()
-            for k,v in SHOP_ITEMS.items():
-                st="✅ ON" if v["on"] else "❌ OFF"
-                kb.add(InlineKeyboardButton(f"{v['name']} - {v['price']} - {st}", callback_data=f"a_item_{k}"))
-            kb.add(InlineKeyboardButton("🔙 ORQAGA", callback_data="a_back"))
-            bot.edit_message_text("🛒 BUYUMLAR:", c.message.chat.id, c.message.message_id, reply_markup=kb); return
-        if d.startswith("a_item_"):
-            k=d[7:]; v=SHOP_ITEMS[k]
-            kb=InlineKeyboardMarkup()
-            kb.add(InlineKeyboardButton("✅ YOQISH / ❌ O'CHIRISH", callback_data=f"a_toggle_{k}"))
-            kb.add(InlineKeyboardButton("🔙 ORQAGA", callback_data="a_shop_items"))
-            bot.edit_message_text(f"{v['name']}\nNarx: {v['price']}", c.message.chat.id, c.message.message_id, reply_markup=kb); return
-        if d.startswith("a_toggle_"):
-            k=d[9:]; SHOP_ITEMS[k]["on"]=not SHOP_ITEMS[k]["on"]; save(); bot.answer_callback_query(c.id, "O'zgartirildi! ✅"); return
-        if d=="a_shop_set":
-            kb=InlineKeyboardMarkup()
-            kb.add(InlineKeyboardButton(f"🔄 {sett['tanga_to_olmoz']} 🪙 = 1 💎", callback_data="a_kurs_t2o"))
-            kb.add(InlineKeyboardButton(f"🔄 1 💎 = {sett['olmoz_to_tanga']} 🪙", callback_data="a_kurs_o2t"))
-            kb.add(InlineKeyboardButton("🔙 ORQAGA", callback_data="a_back"))
-            bot.edit_message_text("🛒 NARX / KURS", c.message.chat.id, c.message.message_id, reply_markup=kb); return
-        if d=="a_kurs_t2o": bot.send_message(c.message.chat.id, "Necha 🪙 = 1 💎 ?"); wait[c.from_user.id]="kurs_t2o"; return
-        if d=="a_kurs_o2t": bot.send_message(c.message.chat.id, "1 💎 = Necha 🪙 ?"); wait[c.from_user.id]="kurs_o2t"; return
-        if d=="a_settings": bot.send_message(c.message.chat.id, f"Hozir minimalka: {sett['min_players']}\nYangi minimalkani yoz!"); wait[c.from_user.id]="min"; return
-        if d=="a_xabar": bot.send_message(c.message.chat.id, "📢 Hammaga yuboriladigan xabarni yoz!"); wait[c.from_user.id]="xabar"; return
-        bot.answer_callback_query(c.id, "Bu knopka hali ulanmagan!")
-    except Exception as e:
-        print("CALLBACK XATO:", e)
-        try: bot.answer_callback_query(c.id, "Xato bo'ldi, qayta bosing!")
-        except: pass
-
-# === BUYRUQLAR ===
-@bot.message_handler(commands=['start'])
-def start(m):
-    u=get_user(m.from_user.id, m.from_user.first_name, m.from_user.username or "")
-    a=m.text.split()
-    if len(a)>1 and a[1].startswith("join_"):
-        chat_id=int(a[1].replace("join_","")); uname=f"@{m.from_user.username}" if m.from_user.username else m.from_user.first_name
-        if m.from_user.id not in lobby["players"]:
-            lobby["players"][m.from_user.id]=uname; game["players"][m.from_user.id]={"name":m.from_user.first_name,"role":None,"alive":True}; game["chat"]=chat_id
-            try: bot.edit_message_text(lobby_text(), chat_id, lobby["msg_id"], reply_markup=lobby_kb())
-            except: pass
-        bot.send_message(m.chat.id, "Siz o'yinga muvaffaqiyatli qo'shildingiz! ✅"); return
-    if len(a)>1 and a[1] in users and a[1]!=str(m.from_user.id):
-        if str(m.from_user.id) not in users[a[1]].get("ref_list", []):
-            users[a[1]]["tanga"]+=sett["ref_tanga"]; users[a[1]]["olmoz"]+=sett["ref_olmoz"]; users[a[1]]["ref"]+=1
-            users[a[1]].setdefault("ref_list",[]).append(str(m.from_user.id))
-            u["tanga"]+=sett.get("ref_new_tanga",20); u["olmoz"]+=sett.get("ref_new_olmoz",1); save()
-            try: bot.send_message(int(a[1]), f"🎉 Yangi do'sting keldi: {m.from_user.first_name}!\n+{sett['ref_tanga']} 🪙 +{sett['ref_olmoz']} 💎 olding!")
-            except: pass
-    if m.chat.type in ["group","supergroup"]:
-        try:
-            bot.send_message(m.from_user.id, f"🔥 MYTH MAFIYA GA XUSH KELIBSIZ!\n\n👤 {u['name']}\n🪙 Tanga: {u['tanga']}\n💎 Almaz: {u['olmoz']}", reply_markup=main_kb())
-            bot.reply_to(m, f"@{m.from_user.username or m.from_user.first_name} - Lichkaga qara! 👉")
-        except: bot.reply_to(m, "Avval lichkada /start bos! 👉 @"+BOT_USERNAME)
-        return
-    if not check_sub(m.from_user.id):
-        bot.send_message(m.chat.id, "⚠️ O'ynash uchun avval hamma kanalga obuna bo'l!", reply_markup=sub_kb()); return
-    bot.send_message(m.chat.id, f"🔥 MYTH MAFIYA GA XUSH KELIBSIZ!\n\n👤 {u['name']}\n🪙 Tanga: {u['tanga']}\n💎 Almaz: {u['olmoz']}\n🏆 Yutgan: {u['win']} ta\n\n💎 /give @user 10 = Almaz berish\n🪙 /send @user 100 = Tanga berish", reply_markup=main_kb())
-
-@bot.message_handler(commands=['admin'])
-def admin(m):
-    if m.from_user.id not in ADMINS: bot.reply_to(m, "Sen Admin emassan! ⛔"); return
-    bot.send_message(m.chat.id, "👑 ADMIN PANEL - MYTH MAFIYA", reply_markup=admin_kb())
-
-@bot.message_handler(commands=['money'])
-def money_cmd(m):
-    if m.from_user.id not in ADMINS: bot.reply_to(m, "Sen Admin emassan! ⛔"); return
-    args=m.text.split(); nums=[int(a) for a in args[1:] if a.isdigit()]; target_str=None
-    for a in args[1:]:
-        if a.startswith("@"): target_str=a[1:].lower()
-    target_id=None; amount=None
-    if target_str:
-        for uid,ud in users.items():
-            if ud.get("username","").lower()==target_str: target_id=int(uid); break
-        if not target_id: bot.reply_to(m, f"❌ @{target_str} topilmadi!"); return
-        if nums: amount=nums[0]
-    elif m.reply_to_message:
-        target_id=m.reply_to_message.from_user.id
-        if nums: amount=nums[0]
-    elif len(nums)==1: target_id=m.from_user.id; amount=nums[0]
-    else: bot.reply_to(m, "❓ /money @user 100"); return
-    target=get_user(target_id); target["tanga"]+=amount; save()
-    bot.reply_to(m, f"✅ {target['name']} ga +{amount} 🪙 berildi!")
-
-@bot.message_handler(commands=['addch'])
-def addch(m):
-    if m.from_user.id not in ADMINS: return
-    ch=m.text.split()[1] if len(m.text.split())>1 else None
-    if ch: channels.append(ch); save(); bot.reply_to(m, f"✅ {ch} qo'shildi!")
-@bot.message_handler(commands=['delch'])
-def delch(m):
-    if m.from_user.id not in ADMINS: return
-    ch=m.text.split()[1] if len(m.text.split())>1 else None
-    if ch in channels: channels.remove(ch); save(); bot.reply_to(m, f"❌ {ch} o'chirildi!")
-
-@bot.message_handler(commands=['promo'])
-def promo_cmd(m):
-    if len(m.text.split())<2: bot.reply_to(m, "❓ /promo KOD"); return
-    code=m.text.split()[1].upper()
-    if code not in promos: bot.reply_to(m, "Promo-kod noto'g'ri! ❌"); return
-    u=get_user(m.from_user.id); v=promos[code]
-    if isinstance(v,dict):
-        if v["type"]=="tanga": u["tanga"]+=v["value"]; bot.reply_to(m, f"🎉 +{v['value']} 🪙 olding!")
-        elif v["type"]=="olmoz": u["olmoz"]+=v["value"]; bot.reply_to(m, f"🎉 +{v['value']} 💎 olding!")
-        elif v["type"]=="rol":
-            u["role_buy"]=v["role"]
-            rn=ROLES.get(v["role"],("",0,0))[0] if v["role"] in ROLES else CUSTOM_ROLES.get(v["role"],{}).get("name",v["role"])
-            if rn not in u.get("active_roles",[]): u.setdefault("active_roles",[]).append(rn)
-            bot.reply_to(m, f"🎉 🎭 {rn} rolini olding!")
-    else: u["tanga"]+=v; bot.reply_to(m, f"🎉 +{v} 🪙 olding!")
-    save()
-
-@bot.message_handler(commands=['give','send'])
-def give_cmd(m):
-    is_coin=m.text.startswith("/send")
-    sender=get_user(m.from_user.id, m.from_user.first_name, m.from_user.username or "")
-    args=m.text.split(); nums=[int(a) for a in args[1:] if a.isdigit()]; target_str=None
-    for a in args[1:]:
-        if a.startswith("@"): target_str=a[1:].lower()
-    target_id=None; amount=None
-    if target_str:
-        for uid,ud in users.items():
-            if ud.get("username","").lower()==target_str: target_id=int(uid); break
-        if not target_id: bot.reply_to(m, f"❌ @{target_str} topilmadi!"); return
-        if nums: amount=nums[0]
-    elif m.reply_to_message:
-        target_id=m.reply_to_message.from_user.id
-        if nums: amount=nums[0]
-    elif len(nums)>=2: target_id=nums[0]; amount=nums[1]
-    else: bot.reply_to(m, "❓ /send @user 100 yoki /give @user 10"); return
-    if not target_id or not amount or amount<=0: bot.reply_to(m, "❓ Misol: /send @user 100"); return
-    if target_id==m.from_user.id: bot.reply_to(m, "❌ O'zingga bera olmaysan!"); return
-    target=get_user(target_id)
-    if is_coin:
-        if sender["tanga"]<amount: bot.reply_to(m, f"❌ Tangang yetmaydi! Senda: {sender['tanga']} 🪙"); return
-        sender["tanga"]-=amount; target["tanga"]+=amount; save()
-        bot.reply_to(m, f"✅ {sender['name']} → {target['name']}\n🪙 {amount} ta TANGA berildi!")
-    else:
-        if sender["olmoz"]<amount: bot.reply_to(m, f"❌ Olmosing yetmaydi! Senda: {sender['olmoz']} 💎"); return
-        sender["olmoz"]-=amount; target["olmoz"]+=amount; save()
-        bot.reply_to(m, f"✅ {sender['name']} → {target['name']}\n💎 {amount} ta ALMAZ berildi!")
-    try: bot.send_message(target_id, f"🎉 {sender['name']} senga {amount} {'🪙' if is_coin else '💎'} berdi!")
-    except: pass
-
-@bot.message_handler(func=lambda m: m.text and m.text.lower().strip() in ["game","/game","o'yin","oyin"])
-def game_lobby_start(m):
-    if m.chat.type in ["group","supergroup"] and not is_group_admin(m.chat.id, m.from_user.id) and m.from_user.id not in ADMINS:
-        bot.reply_to(m, "⛔ O'yinni faqat guruh admini boshlay oladi!"); return
-    get_user(m.from_user.id, m.from_user.first_name, m.from_user.username or "")
-    lobby["players"]={}; lobby["chat_id"]=m.chat.id; game["chat"]=m.chat.id
-    msg=bot.send_message(m.chat.id, lobby_text(), reply_markup=lobby_kb()); lobby["msg_id"]=msg.message_id
-
-@bot.message_handler(commands=['start_game'])
-def start_game(m):
-    if m.chat.type in ["group","supergroup"] and not is_group_admin(m.chat.id, m.from_user.id) and m.from_user.id not in ADMINS:
-        bot.reply_to(m, "⛔ O'yinni faqat guruh admini boshlay oladi!"); return
-    if len(game["players"])<sett["min_players"]: bot.reply_to(m, f"Kamida {sett['min_players']} kishi kerak! Hozir {len(game['players'])} ta."); return
-    n=len(game["players"])
-    roles_list=["mafiya","mafiya","don","doktor","sherif"]+["oddiy"]*(n-5)
-    if n>=8: roles_list+=["manyak"]
-    if n>=10: roles_list+=["vampir","advokat"]
-    if n>=12: roles_list+=["bomba","folbin"]
-    random.shuffle(roles_list)
-    for (pid,p),r in zip(game["players"].items(), roles_list):
-        buy=users.get(str(pid),{}).get("role_buy")
-        if buy: r=buy
-        p["role"]=r
-        rn=ROLES.get(r,(r,0,0))[0] if r in ROLES else CUSTOM_ROLES.get(r,{}).get("name",r)
-        try: bot.send_message(pid, f"🎭 SENING ROLING: {rn}\n\nHech kimga aytma! 🤫")
-        except: pass
-    game["on"]=True; game["day_num"]=1
-    send_all(f"🎮 O'YIN BOSHLANDI! {n} ta odam!\n\n🌙 1-KECHA BOSHLANDI! Shahar uxlayapti... 🌙"); start_night()
-
-def start_night():
-    game["phase"]="night"; game["night"]={}; game["votes"]={}
-    kb=InlineKeyboardMarkup()
-    for pid,p in alive().items(): kb.add(InlineKeyboardButton(f"🎯 {p['name']}", callback_data=f"night_{pid}"))
-    for pid,p in alive().items():
-        if p["role"] in ["mafiya","don","vampir","bori","manyak","kimyogar"] or CUSTOM_ROLES.get(p["role"],{}).get("ability")=="killer":
-            try: bot.send_message(pid, "🌙 KECHA - Kimni o'ldirasan? Tanla!", reply_markup=kb)
-            except: pass
-        if p["role"]=="doktor" or CUSTOM_ROLES.get(p["role"],{}).get("ability")=="healer":
-            try: bot.send_message(pid, "👨‍⚕️ KECHA - Kimni davolaysan? Tanla!", reply_markup=kb)
-            except: pass
-        if p["role"] in ["sherif","komissar","folbin"] or CUSTOM_ROLES.get(p["role"],{}).get("ability")=="checker":
-            try: bot.send_message(pid, "🕵️ KECHA - Kimni tekshirasan? Tanla!", reply_markup=kb)
-            except: pass
-    kb2=InlineKeyboardMarkup(); kb2.add(InlineKeyboardButton("🤖 Botga O'tish", url=f"https://t.me/{BOT_USERNAME}"))
-    send_all("🌙 KECHA BOSHLANDI! Shahar uxlayapti... 🌙\nMafiya va Doktor lichkada tanlasin!", reply_markup=kb2)
-
-def finish_night():
-    if game["phase"]!="night": return
-    night=game["night"]; killed=night.get("mafiya"); healed=night.get("doktor")
-    if killed and killed!=healed:
-        send_all(f"🌅 Xayrli tong🌝\n\n☀️ {game['day_num']}-KUNDUZ BO'LDI!\n\n💀 Kecha {game['players'][killed]['name']} o'ldi!\n\n{game_status_text()}")
-        kill_player(killed, "Mafiya"); return
-    else: send_all(f"🌅 Xayrli tong🌝\n\n☀️ {game['day_num']}-KUNDUZ BO'LDI!\n\n😇 Kecha hech kim o'lmadi!\n\n{game_status_text()}")
-    if check_win(): return
-    start_day()
-
-def kill_player(victim_id, killer_role="Mafiya"):
-    game["players"][victim_id]["alive"]=False
-    bot.send_message(victim_id, f"💀 Sizni {killer_role} o'ldirdi!\nSo'nggi so'zingiz uchun 45 soniya!")
-    wait[victim_id]=f"lastword_{victim_id}"
-    def after_45():
-        if wait.get(victim_id,"").startswith("lastword_"):
-            wait.pop(victim_id,None); send_all(f"💀 {game['players'][victim_id]['name']} hech narsa demay o'ldi..."); start_day()
-    threading.Timer(45, after_45).start()
-
-def start_day():
-    game["phase"]="day"; game["votes"]={}
-    kb=InlineKeyboardMarkup(); kb.add(InlineKeyboardButton("🗳️ OVOZ BERISHGA O'TISH", url=f"https://t.me/{BOT_USERNAME}"))
-    send_all(f"☀️ {game['day_num']}-KUNDUZ - OVOZ BERISH BOSHLANDI!\n\nHamma lichkaga o'tib ovoz bering!\n30 sekund!\n\n{game_status_text()}", reply_markup=kb)
-    for pid in alive():
-        kb2=InlineKeyboardMarkup()
-        for target,p in alive().items():
-            if target==pid: continue
-            kb2.add(InlineKeyboardButton(f"🗳️ {p['name']} - OSISH", callback_data=f"vote_{target}"))
-        try: bot.send_message(pid, f"🗳️ {game['day_num']}-KUNDUZ\nKimni osmoqchisiz?", reply_markup=kb2)
-        except: pass
-    threading.Timer(30, lambda: finish_day()).start()
-
-def finish_day():
-    if game["phase"]!="day": return
-    if not game["votes"]:
-        send_all("🗳️ Aholi kelisha olmadi (0 👍 | 0 👎)\nKecha bo'ladi!"); game["day_num"]+=1; start_night(); return
-    target=max(game["votes"], key=game["votes"].get)
-    yes=len(game["votes"]); no=len(alive())-yes
-    send_all(f"🗳️ Ovoz: {yes} 👍 | {no} 👎\nRostdan ham {game['players'][target]['name']} ni osmoqchimisiz?")
-    if get_user(target).get("osish_himoya",0)>0:
-        u=get_user(target); u["osish_himoya"]-=1; save()
-        send_all(f"🛡 {game['players'][target]['name']} osishdan himoya bilan qutildi!"); game["day_num"]+=1; start_night(); return
-    game["players"][target]["alive"]=False
-    send_all(f"🗳️ Ovoz bilan {game['players'][target]['name']} chiqarildi!\n\n{game_status_text()}")
-    if check_win(): return
-    game["day_num"]+=1; start_night()
-
-@bot.pre_checkout_query_handler(func=lambda q: True)
-def checkout(q): bot.answer_pre_checkout_query(q.id, ok=True)
-@bot.message_handler(content_types=['successful_payment'])
-def pay_success(m):
-    payload=m.successful_payment.invoice_payload; u=get_user(m.from_user.id)
-    if payload.startswith("buy_tanga"): u["tanga"]+=sett["buy_tanga_amount"]; save(); bot.reply_to(m, f"✅ +{sett['buy_tanga_amount']} 🪙 olding!")
-    elif payload.startswith("buy_olmoz"): u["olmoz"]+=sett["buy_olmoz_amount"]; save(); bot.reply_to(m, f"✅ +{sett['buy_olmoz_amount']} 💎 olding!")
-
-@bot.message_handler(func=lambda m: m.from_user.id in wait and not (m.text and m.text.startswith("/")))
-def wait_handler(m):
-    w=wait.get(m.from_user.id, "")
-    if isinstance(w,str) and w.startswith("lastword_"):
-        vid=int(w[9:]); wait.pop(m.from_user.id,None); send_all(f"💀 {game['players'][vid]['name']} ning so'nggi so'zi:\n\"{m.text}\""); start_day(); return
-    if w=="new_role_name":
-        wait[m.from_user.id]={"name":m.text,"step":"group"}
-        kb=InlineKeyboardMarkup()
-        kb.add(InlineKeyboardButton("😇 Tinch", callback_data="role_group_tinch"))
-        kb.add(InlineKeyboardButton("🔪 Mafiya", callback_data="role_group_mafiya"))
-        kb.add(InlineKeyboardButton("👤 Yakka", callback_data="role_group_yakka"))
-        bot.reply_to(m, f"Rol: {m.text}\n2/7 - Qaysi guruh?", reply_markup=kb); return
-    if isinstance(w,dict):
-        step=w.get("step")
-        if step=="price":
-            try: w["price"]=int(m.text)
-            except: bot.reply_to(m, "Faqat raqam yoz!"); return
-            w["step"]="night_text"; bot.reply_to(m, "4/7 - Tun matnini yoz!"); return
-        if step=="night_text":
-            w["night_text"]=m.text; w["step"]="ability"
-            kb=InlineKeyboardMarkup()
-            kb.add(InlineKeyboardButton("🔪 O'ldiradi", callback_data="role_ability_killer"))
-            kb.add(InlineKeyboardButton("👨‍⚕️ Davolaydi", callback_data="role_ability_healer"))
-            kb.add(InlineKeyboardButton("🕵️ Tekshiradi", callback_data="role_ability_checker"))
-            kb.add(InlineKeyboardButton("💣 Bomba", callback_data="role_ability_bomber"))
-            kb.add(InlineKeyboardButton("😴 Passiv", callback_data="role_ability_passive"))
-            bot.reply_to(m, "5/7 - Bu rol nima qiladi?", reply_markup=kb); return
-        if step=="desc":
-            w["desc"]=m.text; w["step"]="shop"
-            kb=InlineKeyboardMarkup()
-            kb.add(InlineKeyboardButton("✅ Ha, do'konda chiqsin", callback_data="role_shop_yes"))
-            kb.add(InlineKeyboardButton("❌ Yo'q", callback_data="role_shop_no"))
-            bot.reply_to(m, "7/7 - Do'konda sotilsinmi?", reply_markup=kb); return
-        if w.get("promo_step")=="value":
-            code=w.get("code","").upper(); typ=w.get("type")
-            try: promos[code]={"type":typ,"value":int(m.text),"role":None}; save(); wait.pop(m.from_user.id,None); bot.reply_to(m, f"✅ Promo yaratildi!\nKod: {code} = +{m.text} {typ}")
-            except: bot.reply_to(m, "Faqat raqam yoz!")
-            return
-    if w=="promo_code":
-        wait[m.from_user.id]={"code":m.text.upper(),"promo_step":"type"}
-        kb=InlineKeyboardMarkup()
-        kb.add(InlineKeyboardButton("🪙 Pul", callback_data="promo_type_tanga"))
-        kb.add(InlineKeyboardButton("💎 Olmos", callback_data="promo_type_olmoz"))
-        kb.add(InlineKeyboardButton("🎭 Rol", callback_data="promo_type_rol"))
-        bot.reply_to(m, f"Kod: {m.text.upper()}\nNima berilsin?", reply_markup=kb); return
-    # Oddiy sozlamalar
-    try:
-        if w=="min": sett["min_players"]=int(m.text); save(); bot.reply_to(m, f"✅ Minimalka: {sett['min_players']} ta!")
-        elif w=="xabar":
-            cnt=0
-            for uid in list(users.keys()):
-                try: bot.send_message(uid, f"📢 MYTH MAFIYA XABARI!\n\n{m.text}"); cnt+=1
-                except: pass
-            bot.reply_to(m, f"✅ {cnt} ta odamga yuborildi!")
-        elif w=="bonus1": sett["bonus1"]=int(m.text); save(); bot.reply_to(m, f"✅ 1-kun bonusi: {sett['bonus1']} 🪙")
-        elif w=="bonus7": sett["bonus7"]=int(m.text); save(); bot.reply_to(m, f"✅ 7-kun bonusi: {sett['bonus7']} 🪙")
-        elif w=="kurs_t2o": sett["tanga_to_olmoz"]=int(m.text); save(); bot.reply_to(m, f"✅ Endi {sett['tanga_to_olmoz']} 🪙 = 1 💎")
-        elif w=="kurs_o2t": sett["olmoz_to_tanga"]=int(m.text); save(); bot.reply_to(m, f"✅ Endi 1 💎 = {sett['olmoz_to_tanga']} 🪙")
-        elif w=="ex_t2o_amount":
-            amt=int(m.text); need=amt*sett["tanga_to_olmoz"]; u=get_user(m.from_user.id)
-            if u["tanga"]<need: bot.reply_to(m, f"❌ Yetmaydi! Kerak: {need} 🪙"); return
-            u["tanga"]-=need; u["olmoz"]+=amt; save(); bot.reply_to(m, f"✅ -{need} 🪙 +{amt} 💎")
-        elif w=="ex_o2t_amount":
-            amt=int(m.text); u=get_user(m.from_user.id)
-            if u["olmoz"]<amt: bot.reply_to(m, f"❌ Yetmaydi!"); return
-            u["olmoz"]-=amt; u["tanga"]+=amt*sett["olmoz_to_tanga"]; save(); bot.reply_to(m, f"✅ -{amt} 💎 +{amt*sett['olmoz_to_tanga']} 🪙")
-    except: bot.reply_to(m, "Xato! Faqat raqam yoz!")
-    wait.pop(m.from_user.id, None)
-
-print("MYTH MAFIYA BOT ISHLAYAPTI...")
-bot.infinity_polling()
+if __name__ == "__main__":
+    asyncio.run(dp.start_polling(bot))
