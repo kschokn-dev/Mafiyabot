@@ -159,8 +159,7 @@ async def cmd_start(m: Message):
     if m.chat.type == "private" and not await subscribed(m.from_user.id):
         chs = [r[0] for r in c.execute("SELECT ch FROM channels").fetchall()]
         await m.answer("📢 Avval obuna bo'l:\n" + "\n".join(chs)); return
-    await m.answer("🤖 Mafia botga xush kelibsan!", reply_markup=main_kb() if m.chat.type == "private" else None)
-
+    await m.answer("👋 Salom! Mafiya o'yiniga xush kelibsan 🎭\n\nDo'stlaring bilan birga o'ynaysan, yashirin rollar bo'ladi, kim mafiya ekanini topishga harakat qilasan 😄\n\nBoshlash uchun meni guruhga qo'shib, /game deb yoz!")
 @dp.message(F.text == "👤 Profil")
 async def profile(m: Message):
     u = user(m.from_user.id, m.from_user.first_name)
