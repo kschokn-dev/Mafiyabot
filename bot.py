@@ -145,7 +145,7 @@ async def cmd_start(m: Message):
         names = "\n".join(f"{i+1}. {pl['name']}" for i, pl in enumerate(g["players"].values()))
         await m.answer("✅ Siz muvaffaqiyatli qo'shildingiz!\n\n🎮 Ro'yxat:\n" + names)
         try:
-            await bot.send_message(chat_id, "🎮 Ro'yxat:\n" + names,
+            await bot.edit_message_text("🎮 Ro'yxat:\n" + names, chat_id=chat_id, message_id=g["msg_id"],
                 reply_markup=ikb([[("➕ Ro'yxatga qo'shilish", f"https://t.me/myth_mafiya_bot?start=join_{chat_id}")]]))
         except:
             pass
@@ -260,8 +260,9 @@ async def game_cmd(m: Message):
     user(m.from_user.id, m.from_user.first_name)
     games[m.chat.id] = {"players": {m.from_user.id: {"name": m.from_user.first_name, "role": None, "alive": True}},
                         "started": False, "actions": {}, "votes": {}, "last_heal": None, "last_word": set(), "phase": "day"}
-    await m.answer(f"🎮 Yangi o'yin! Ro'yxat boshlandi\n1. {m.from_user.first_name}",
+        sent = await m.answer(f"🎮 Yangi o'yin! Ro'yxat boshlandi\n1. {m.from_user.first_name}",
                    reply_markup=ikb([[("➕ Ro'yxatga qo'shilish", f"https://t.me/myth_mafiya_bot?start=join_{m.chat.id}")]]))
+    games[m.chat.id]["msg_id"] = sent.message_id
 @dp.callback_query(F.data.startswith("join:"))
 async def join(cb: CallbackQuery):
     chat_id = int(cb.data.split(":")[1]); g = games.get(chat_id)
