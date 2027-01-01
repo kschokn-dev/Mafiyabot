@@ -98,8 +98,11 @@ def qty(uid, item):
     return r[0] if r else 0
 
 def ikb(rows):
-    return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=t, callback_data=d) for t, d in row] for row in rows])
-
+        return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text=t, url=d) if d.startswith("http")
+         else InlineKeyboardButton(text=t, callback_data=d) for t, d in row]
+        for row in rows])
+    
 def main_kb():
     return ReplyKeyboardMarkup(keyboard=[
         [KeyboardButton(text="👤 Profil"), KeyboardButton(text="🛒 Do'kon")],
@@ -131,6 +134,22 @@ async def subscribed(uid):
 async def cmd_start(m: Message):
     u = user(m.from_user.id, m.from_user.first_name)
     p = (m.text or "").split()
+    if len(p) > 1 and p[1].startswith("join_"):
+        chat_id = int(p[1][5:])
+        g = games.get(chat_id)
+        if not g or g["started"]:
+            await m.answer("❌ Ro'yxat yopilgan yoki o'yin yo'q"); return
+        if m.from_user.id in g["players"]:
+            await m.answer("⚠️ Siz allaqachon ro'yxatdasiz"); return
+        g["players"][m.from_user.id] = {"name": m.from_user.first_name, "role": None, "alive": True}
+        names = "\n".join(f"{i+1}. {pl['name']}" for i, pl in enumerate(g["players"].values()))
+        await m.answer("✅ Siz muvaffaqiyatli qo'shildingiz!\n\n🎮 Ro'yxat:\n" + names)
+        try:
+            await bot.send_message(chat_id, "🎮 Ro'yxat:\n" + names,
+                reply_markup=ikb([[("➕ Ro'yxatga qo'shilish", f"https://t.me/myth_mafiya_bot?start=join_{chat_id}")]]))
+        except:
+            pass
+        return
     if len(p) > 1 and p[1].isdigit() and int(p[1]) != m.from_user.id and not u["ref"]:
         ref = int(p[1]); user(ref)
         c.execute("UPDATE users SET ref=? WHERE id=?", (ref, m.from_user.id)); db.commit()
@@ -242,8 +261,7 @@ async def game_cmd(m: Message):
     games[m.chat.id] = {"players": {m.from_user.id: {"name": m.from_user.first_name, "role": None, "alive": True}},
                         "started": False, "actions": {}, "votes": {}, "last_heal": None, "last_word": set(), "phase": "day"}
     await m.answer(f"🎮 Yangi o'yin! Ro'yxat boshlandi\n1. {m.from_user.first_name}",
-                   reply_markup=ikb([[("➕ Qo'shilish", f"join:{m.chat.id}")]]))
-
+                   reply_markup=ikb([[("➕ Ro'yxatga qo'shilish", f"https://t.me/myth_mafiya_bot?start=join_{m.chat.id}")]]))
 @dp.callback_query(F.data.startswith("join:"))
 async def join(cb: CallbackQuery):
     chat_id = int(cb.data.split(":")[1]); g = games.get(chat_id)
