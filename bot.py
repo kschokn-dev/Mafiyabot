@@ -61,7 +61,7 @@ ROLES = [
  ("Buqalamun","🦎","solo","copy",9), ("Tinch aholi","👨🏼","town","none",4),
  ]
 for r in ROLES:
-    c.execute("INSERT OR IGNORE INTO roles VALUES(?,?,?,?,?,1)", r)
+    c.execute("INSERT OR REPLACE INTO roles VALUES(?,?,?,?,?,1)", r)
 
 DEFAULT_SETTINGS = {"night":"45","vote":"30","min_players":"4","ref_coin":"100",
  "ref_diamond":"5","win_coin":"100","win_diamond":"2","wallet":"",
@@ -336,7 +336,10 @@ async def start_game(m: Message):
     town = dict(c.execute("SELECT * FROM roles WHERE name='Tinch aholi'").fetchone())
     while len(chosen) < len(ids):
         chosen.append(town)
-    forced = {"rol_don": "Don", "rol_komissar": "Komissar katani", "rol_qotil": "Qotil", "rol_vampir": "Vampir"}
+        forced = {"rol_don":"Don","rol_komissar":"Komissar katani","rol_qotil":"Qotil","rol_vampir":"Vampir",
+              "rol_mafia":"Mafia","rol_advokat":"Advokat","rol_doktor":"Doktor","rol_anistizolog":"Anistizolog",
+              "rol_mashuqa":"Ma'shuqa","rol_daydi":"Daydi","rol_alikhanov":"Alikhanov","rol_afsungar":"Afsungar",
+              "rol_koldun":"Koldun","rol_suidsid":"Suidsid","rol_buqalamun":"Buqalamun"}
     for uid in list(ids):
         for item, role_name in forced.items():
             if qty(uid, item) > 0:
