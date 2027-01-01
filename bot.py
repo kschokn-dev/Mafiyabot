@@ -10,7 +10,7 @@ if not TOKEN:
 
 bot = Bot(TOKEN)
 dp = Dispatcher()
-db = sqlite3.connect("bot.db", check_same_thread=False)
+db = sqlite3.connect("bot2.db", check_same_thread=False)
 db.row_factory = sqlite3.Row
 c = db.cursor()
 c.executescript("""
