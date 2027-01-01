@@ -64,7 +64,7 @@ for r in ROLES:
 
 DEFAULT_SETTINGS = {"night":"45","vote":"30","min_players":"4","ref_coin":"100",
  "ref_diamond":"5","win_coin":"100","win_diamond":"2","wallet":"",
- "profile_text":"👤 {name}\n🆔 {id}\n🪙 Coin: {coin}\n💎 Almaz: {diamond}\n🏆 Yutuq: {wins}/{games}"}
+ "profile_text":"👤 {name}\n🆔 {id}\n🪙 Coin: {coin}\n💎 Almaz: {diamond}\n🏆 Yutuq: {wins}/{games}", "win_text":"🎉 Siz yutdingiz!\nYutganingiz uchun 💶 {coin} 🎯 {diamond} berildi!\n\n👤 {name}\n\n💶 Dollar: {dollar}\n💎 Olmos: {olmos}\n\n🛡 Himoya: {himoya}\n📁 Hujjat: {hujjat}\n⚖️ Osishdan himoya: {osish}\n🔰 Geroydan himoya: {geroy}\n😎 Pichoq: {pichoq}\n\n🎯 G'alaba: {wins}\n🎲 Barcha o'yinlar: {games}"}}
 for k, v in DEFAULT_SETTINGS.items():
     c.execute("INSERT OR IGNORE INTO settings VALUES(?,?)", (k, v))
 c.execute("INSERT OR IGNORE INTO admins VALUES(?)", (ADMIN_ID,))
@@ -127,6 +127,7 @@ def admin_kb():
         [KeyboardButton(text="🛒 Do'kon narxi"), KeyboardButton(text="🎭 Rollar")],
         [KeyboardButton(text="🪙 Kripto hamyon"), KeyboardButton(text="👤 Profil matni")],
         [KeyboardButton(text="➕ Admin qo'shish"), KeyboardButton(text="⬅️ Orqaga")],
+        [KeyboardButton(text="🏆 Yutuq matni"), KeyboardButton(text="⬅️ Orqaga")],
     ], resize_keyboard=True)
 
 async def subscribed(uid):
@@ -403,11 +404,26 @@ async def finish(chat_id, g, win):
     for uid, p in g["players"].items():
         won = p["role"]["side"] == win
         if won:
-            add(uid, int(setting("win_coin")), int(setting("win_diamond")))
+            mult = 2 if await subscribed(uid) else 1
+            coin = int(setting("win_coin")) * mult
+            diamond = int(setting("win_diamond")) * mult
+            add(uid, coin, diamond)
             c.execute("UPDATE users SET wins=wins+1 WHERE id=?", (uid,)); db.commit()
-        text = (f"🏆 Tabriklaymiz, yutding!\n🎭 Roling: {p['role']['emoji']} {p['role']['name']}\n🎁 Mukofot: 🪙 {setting('win_coin')} + 💎 {setting('win_diamond')}"
-                if won else f"💀 Yutqazding\n🎭 Roling: {p['role']['emoji']} {p['role']['name']}\n{names[win]} yutdi")
-        try:
+            u = user(uid)
+            try:
+                text = setting("win_text").format(
+                    coin=coin, diamond=diamond, name=u["name"], dollar=u["coin"],
+                    olmos=u["diamond"], himoya=qty(uid, "himoya"), hujjat=qty(uid, "hujjat"),
+                    osish=qty(uid, "osish"), geroy=qty(uid, "geroy_himoya"),
+                    pichoq="bor" if qty(uid, "miltiq") else "yo'q",
+                    wins=u["wins"], games=u["games"],
+                    role=f"{p['role']['emoji']} {p['role']['name']}")
+            except Exception:
+                text = f"🎉 Siz yutdingiz! 💶 {coin} 🎯 {diamond} berildi!"
+            if mult == 1:
+                text += "\n\n@bloodymafiabotnews kanalga obuna bo'lsangiz sizga 2x mukofot beriladi!"
+        else:
+            text = f"💀 Yutqazding\n🎭 Roling: {p['role']['emoji']} {p['role']['name']}\n{names[win]} yutdi"        try:
             await bot.send_message(uid, text, reply_markup=ikb([[("👤 Profil", "profile"), ("🎮 Yana o'ynash", f"again:{chat_id}")]]))
         except Exception: pass
     games.pop(chat_id, None)
@@ -680,6 +696,7 @@ async def admin_ask(m: Message):
              "📣 Hammaga xabar": "Xabarni yoz", "🪙 Kripto hamyon": "Hamyon manzilini yoz",
              "👤 Profil matni": "Profil matnini yoz. {name} {id} {coin} {diamond} {wins} {games} ishlatsa bo'ladi",
              "➕ Admin qo'shish": "User ID yoz"}
+             "🏆 Yutuq matni": "Yutuq matnini yoz. {coin} {diamond} {name} {dollar} {olmos} {himoya} {hujjat} {osish} {geroy} {pichoq} {wins} {games} {role} ishlatsa bo'ladi",
     await m.answer(hints[m.text])
 
 @dp.message(F.text == "📊 Statistika")
@@ -781,6 +798,8 @@ async def text_handler(m: Message):
         elif kind == "👤 Profil matni":
             set_setting("profile_text", m.text)
             await m.answer("✅ Profil matni saqlandi")
+        elif kind == "🏆 Yutuq matni":
+            set_setting("win_text", m.text)
         elif kind == "➕ Admin qo'shish":
             if m.text.strip().isdigit():
                 c.execute("INSERT OR IGNORE INTO admins VALUES(?)", (int(m.text.strip()),)); db.commit()
