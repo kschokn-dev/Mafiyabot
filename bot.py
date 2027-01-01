@@ -109,7 +109,7 @@ def main_kb():
 
 def admin_kb():
     return ReplyKeyboardMarkup(keyboard=[
-        [KeyboardButton(text="📢 Kanal"), KeyboardButton(text="🎁 Bonus yaratish")],
+        [KeyboardButton(text="📢 Kanal"), KeyboardButton(text="🎁 Bonus kod")],
         [KeyboardButton(text="👤 Userlar"), KeyboardButton(text="📊 Statistika")],
         [KeyboardButton(text="📣 Hammaga xabar"), KeyboardButton(text="⚙️ Sonlar")],
         [KeyboardButton(text="🛒 Do'kon narxi"), KeyboardButton(text="🎭 Rollar")],
@@ -127,7 +127,7 @@ async def subscribed(uid):
             pass
     return True
 
-@dp.message(CommandStart())
+@dp.message(CommandStart(), F.chat.type == "private")
 async def cmd_start(m: Message):
     u = user(m.from_user.id, m.from_user.first_name)
     p = (m.text or "").split()
@@ -179,9 +179,12 @@ async def referral(m: Message):
 
 @dp.message(F.text == "🎁 Bonus kod")
 async def bonus_ask(m: Message):
+    if is_admin(m.from_user.id) and m.chat.type == "private":
+        wait[m.from_user.id] = "admin:🎁 Bonus kod"
+        await m.answer("KOD coin diamond yoz. Misol: START 100 5")
+        return
     wait[m.from_user.id] = "bonus"
     await m.answer("🎁 Bonus kodni yoz:")
-
 @dp.message(F.text == "💎 Almaz olish")
 async def diamond_menu(m: Message):
     await m.answer("💎 Almaz olish\n🪙 Kripto hamyon: " + (setting("wallet") or "hali qo'yilmagan"),
@@ -237,7 +240,7 @@ async def game_cmd(m: Message):
         await m.answer("🎮 Ro'yxat allaqachon ochiq"); return
     user(m.from_user.id, m.from_user.first_name)
     games[m.chat.id] = {"players": {m.from_user.id: {"name": m.from_user.first_name, "role": None, "alive": True}},
-                        "started": False, "actions": {}, "votes": {}, "last_heal": None, "last_word": set()}
+                        "started": False, "actions": {}, "votes": {}, "last_heal": None, "last_word": set(), "phase": "day"}
     await m.answer(f"🎮 Yangi o'yin! Ro'yxat boshlandi\n1. {m.from_user.first_name}",
                    reply_markup=ikb([[("➕ Qo'shilish", f"join:{m.chat.id}")]]))
 
@@ -278,12 +281,21 @@ async def start_game(m: Message):
     pool = [dict(r) for r in c.execute(
         "SELECT * FROM roles WHERE enabled=1 AND min_players<=? AND name!='Tinch aholi' ORDER BY min_players",
         (len(ids),)).fetchall()]
-    chosen = pool[:len(ids)]
+    chosen = []
+    max_mafia = max(1, len(ids) // 4)
+    for role in pool:
+        if len(chosen) >= len(ids):
+            break
+        if role["side"] == "mafia" and sum(r["side"] == "mafia" for r in chosen) >= max_mafia:
+            continue
+        if role["side"] == "solo" and sum(r["side"] == "solo" for r in chosen) >= 1:
+            continue
+        chosen.append(role)
     town = dict(c.execute("SELECT * FROM roles WHERE name='Tinch aholi'").fetchone())
     while len(chosen) < len(ids):
         chosen.append(town)
     forced = {"rol_don": "Don", "rol_komissar": "Komissar katani", "rol_qotil": "Qotil", "rol_vampir": "Vampir"}
-    for uid in ids:
+    for uid in list(ids):
         for item, role_name in forced.items():
             if qty(uid, item) > 0:
                 role = c.execute("SELECT * FROM roles WHERE name=?", (role_name,)).fetchone()
@@ -364,7 +376,7 @@ async def again(cb: CallbackQuery):
     if chat_id in games:
         await cb.answer("Ro'yxat allaqachon ochiq", show_alert=True); return
     games[chat_id] = {"players": {cb.from_user.id: {"name": cb.from_user.first_name, "role": None, "alive": True}},
-                      "started": False, "actions": {}, "votes": {}, "last_heal": None, "last_word": set()}
+                      "started": False, "actions": {}, "votes": {}, "last_heal": None, "last_word": set(), "phase": "day"}
     await bot.send_message(chat_id, f"🎮 Yangi o'yin! Ro'yxat boshlandi\n1. {cb.from_user.first_name}",
                            reply_markup=ikb([[("➕ Qo'shilish", f"join:{chat_id}")]]))
     await cb.answer("Ro'yxat ochildi ✅")
@@ -375,6 +387,7 @@ async def game_loop(chat_id):
         if winner(g):
             await finish(chat_id, g, winner(g)); return
         g["actions"] = {}
+        g["phase"] = "night"
         await bot.send_message(chat_id, f"🌙 Tun boshlandi, {setting('night')} soniya. Harakat botda.")
         for uid, p in alive(g).items():
             if p["role"]["ability"] != "none" or qty(uid, "miltiq") > 0:
@@ -434,14 +447,14 @@ async def game_loop(chat_id):
             bomb = g["players"][target]["role"]["ability"] == "bomb"
             await kill_player(chat_id, g, target); dead_any = True
             if bomb:
-                killers = [uid for uid, t in acts.items() if t == target]
-                for k in killers:
+                for k in [uid for uid, t in acts.items() if t == target]:
                     await kill_player(chat_id, g, k, "portlab o'ldi")
         if not dead_any:
             await bot.send_message(chat_id, "☀️ Tun tinch o'tdi, hech kim o'lmadi")
         if winner(g):
             await finish(chat_id, g, winner(g)); return
         g["votes"] = {}
+        g["phase"] = "day"
         rows = [[(p["name"], f"vote:{chat_id}:{uid}")] for uid, p in alive(g).items()]
         await bot.send_message(chat_id, f"🗳 Ovoz berish, {setting('vote')} soniya. Kimni osamiz?", reply_markup=ikb(rows))
         await asyncio.sleep(int(setting("vote")))
@@ -610,12 +623,12 @@ async def role_ask(cb: CallbackQuery):
     await cb.message.answer(hints[cb.data])
     await cb.answer()
 
-@dp.message(F.text.in_({"📢 Kanal", "🎁 Bonus yaratish", "📣 Hammaga xabar",
+@dp.message(F.text.in_({"📢 Kanal", "🎁 Bonus kod", "📣 Hammaga xabar",
                         "🪙 Kripto hamyon", "👤 Profil matni", "➕ Admin qo'shish"}))
 async def admin_ask(m: Message):
     if not is_admin(m.from_user.id): return
     wait[m.from_user.id] = "admin:" + m.text
-    hints = {"📢 Kanal": "@kanal yoz", "🎁 Bonus yaratish": "KOD coin diamond yoz. Misol: START 100 5",
+    hints = {"📢 Kanal": "@kanal yoz", "🎁 Bonus kod": "KOD coin diamond yoz. Misol: START 100 5",
              "📣 Hammaga xabar": "Xabarni yoz", "🪙 Kripto hamyon": "Hamyon manzilini yoz",
              "👤 Profil matni": "Profil matnini yoz. {name} {id} {coin} {diamond} {wins} {games} ishlatsa bo'ladi",
              "➕ Admin qo'shish": "User ID yoz"}
@@ -645,11 +658,11 @@ async def give_admin_ask(cb: CallbackQuery):
                             else "ID va rol itemi yoz. Misol: 123456 rol_don")
     await cb.answer()
 
-# ---------- MATN: bonus, admin javoblari, o'lganlar ----------
+# ---------- MATN: bonus, admin javoblari, tun/o'lganlar ----------
 @dp.message(F.text)
 async def text_handler(m: Message):
     action = wait.pop(m.from_user.id, None)
-    if action == "bonus":
+    if action == "bonus" and m.chat.type == "private":
         r = c.execute("SELECT * FROM bonus WHERE code=?", (m.text.strip(),)).fetchone()
         if not r:
             await m.answer("❌ Kod topilmadi"); return
@@ -707,7 +720,7 @@ async def text_handler(m: Message):
         if kind == "📢 Kanal":
             c.execute("INSERT OR IGNORE INTO channels VALUES(?)", (m.text.strip(),)); db.commit()
             await m.answer("✅ Kanal qo'shildi")
-        elif kind == "🎁 Bonus yaratish":
+        elif kind == "🎁 Bonus kod":
             p = m.text.split()
             if len(p) == 3 and p[1].isdigit() and p[2].isdigit():
                 c.execute("INSERT OR REPLACE INTO bonus VALUES(?,?,?)", (p[0], int(p[1]), int(p[2]))); db.commit()
@@ -735,15 +748,20 @@ async def text_handler(m: Message):
             await m.answer(f"✅ {sent} kishiga yuborildi")
         return
     g = games.get(m.chat.id)
-    if g and g["started"] and m.from_user.id in g["players"] and not g["players"][m.from_user.id]["alive"]:
-        if m.from_user.id in g["last_word"]:
-            g["last_word"].discard(m.from_user.id)
-            await m.answer(f"💬 So'nggi so'z: {m.text}")
-        try: await m.delete()
-        except Exception: pass
+    if g and g["started"] and m.from_user.id in g["players"]:
+        if not g["players"][m.from_user.id]["alive"]:
+            if m.from_user.id in g["last_word"]:
+                g["last_word"].discard(m.from_user.id)
+                return
+            try: await m.delete()
+            except Exception: pass
+        elif g.get("phase") == "night":
+            try: await m.delete()
+            except Exception: pass
 
 async def main():
     await dp.start_polling(bot)
 
 if __name__ == "__main__":
     asyncio.run(main())
+            
