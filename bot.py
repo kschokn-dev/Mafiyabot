@@ -168,15 +168,20 @@ async def cmd_start(m: Message):
     if m.chat.type == "private" and not await subscribed(m.from_user.id):
         chs = [r[0] for r in c.execute("SELECT ch FROM channels").fetchall()]
         await m.answer("📢 Avval obuna bo'l:\n" + "\n".join(chs)); return
-    await m.answer("👋 Salom! Mafiya o'yiniga xush kelibsan 🎭\n\nDo'stlaring bilan birga o'ynaysan, yashirin rollar bo'ladi, kim mafiya ekanini topishga harakat qilasan 😄\n\nBoshlash uchun meni guruhga qo'shib, /game deb yoz!")
-
+    await m.answer("👋 Salom! Mafiya o'yiniga xush kelibsan 🎭\n\nDo'stlaring bilan birga o'ynaysan, yashirin rollar bo'ladi, kim mafiya ekanini topishga harakat qilasan 😄\n\nBoshlash uchun meni guruhga qo'shib, /game deb yoz!", reply_markup=main_kb())
 @dp.message(F.text == "👤 Profil")
 async def profile(m: Message):
     u = user(m.from_user.id, m.from_user.first_name)
     uid = u["id"]
     next_role = "-"
-    for item, role_name in [("rol_don", "🤵🏻 Don"), ("rol_komissar", "🕵🏼 Komissar"),
-                            ("rol_qotil", "🔪 Qotil"), ("rol_vampir", "🧛🏻 Vampir")]:
+        for item, role_name in [("rol_don","🤵🏻 Don"),("rol_komissar","🕵🏼 Komissar"),
+                                ("rol_qotil","🔪 Qotil"),("rol_vampir","🧛🏻 Vampir"),
+                                ("rol_mafia","🤵🏼 Mafia"),("rol_advokat","👨🏼‍⚖️ Advokat"),
+                                ("rol_doktor","👨🏼‍⚕️ Doktor"),("rol_anistizolog","💊 Anistizolog"),
+                                ("rol_mashuqa","💃 Ma'shuqa"),("rol_daydi","🧙‍♂️ Daydi"),
+                                ("rol_alikhanov","🎅🏻 Alikhanov"),("rol_afsungar","💣 Afsungar"),
+                                ("rol_koldun","⚡️ Koldun"),("rol_suidsid","🤦🏼 Suidsid"),
+                                ("rol_buqalamun","🦎 Buqalamun")]:
         if qty(uid, item) > 0:
             next_role = role_name; break
     await m.answer(
