@@ -27,7 +27,7 @@ CREATE TABLE IF NOT EXISTS roles(name TEXT PRIMARY KEY,emoji TEXT,side TEXT,abil
 db.commit()
 
 SHOP = {
- "himoya": "🛡 Himoya", "hujjat": "📄 Hujjat", "osish": "⚖️ Osishdan himoya",
+ "himoya": "🛡 Himoya", "hujjat": "📄 Hujjat", "osish": "⚖️ Osishdan himoya", "aqlli_oq": "🎯 Aqlli o'q",
  "qotil_himoya": "⛑️ Qotildan himoya", "miltiq": "🔫 Miltiq",
  "dori_himoya": "💊 Doridan himoya", "verbana": "🧪 Verbana",
  "maska": "🎭 Maska", "geroy_himoya": "🔰 Geroydan himoya",
@@ -162,16 +162,30 @@ async def cmd_start(m: Message):
     await m.answer("👋 Salom! Mafiya o'yiniga xush kelibsan 🎭\n\nDo'stlaring bilan birga o'ynaysan, yashirin rollar bo'ladi, kim mafiya ekanini topishga harakat qilasan 😄\n\nBoshlash uchun meni guruhga qo'shib, /game deb yoz!")
 @dp.message(F.text == "👤 Profil")
 async def profile(m: Message):
+@dp.message(F.text == "👤 Profil")
+async def profile(m: Message):
     u = user(m.from_user.id, m.from_user.first_name)
-    items = c.execute("SELECT item,qty FROM inv WHERE user_id=? AND qty>0", (u["id"],)).fetchall()
-    inv = "\n".join(SHOP.get(i["item"], i["item"]) + " x" + str(i["qty"]) for i in items) or "Bo'sh"
-    try:
-        text = setting("profile_text").format(name=u["name"], id=u["id"], coin=u["coin"],
-                                              diamond=u["diamond"], wins=u["wins"], games=u["games"])
-    except Exception:
-        text = f"👤 {u['name']}\n🪙 {u['coin']}  💎 {u['diamond']}"
-    await m.answer(text + "\n🎒 Inventar:\n" + inv)
-
+    uid = u["id"]
+    next_role = "-"
+    for item, role_name in [("rol_don", "🤵🏻 Don"), ("rol_komissar", "🕵🏼 Komissar"),
+                            ("rol_qotil", "🔪 Qotil"), ("rol_vampir", "🧛🏻 Vampir")]:
+        if qty(uid, item) > 0:
+            next_role = role_name; break
+    await m.answer(
+        f"⭐ ID: {uid}\n\n"
+        f"👤 {u['name']}\n\n"
+        f"💵 Dollar: {u['coin']}\n"
+        f"💎 Olmos: {u['diamond']}\n\n"
+        f"🛡 Himoya: {qty(uid, 'himoya')}\n"
+        f"⛑️ Qotildan himoya: {qty(uid, 'qotil_himoya')}\n"
+        f"⚖️ Ovoz berishni himoya qilish: {qty(uid, 'osish')}\n"
+        f"🔫 Miltiq: {qty(uid, 'miltiq')}\n"
+        f"🎯 Aqlli o'q: {qty(uid, 'aqlli_oq')}\n\n"
+        f"🎭 Maska: {qty(uid, 'maska')}\n"
+        f"📁 Soxta hujjat: {qty(uid, 'hujjat')}\n"
+        f"🃏 Keyingi o'yindagi rolingiz: {next_role}\n\n"
+        f"🏆 Yutuq: {u['wins']}/{u['games']}\n"
+        f"Powered by Myth777")
 @dp.message(F.text == "🛒 Do'kon")
 async def shop(m: Message):
     rows = [[(f"{name} - 🪙{price(k)}", "buy:" + k)] for k, name in SHOP.items()]
