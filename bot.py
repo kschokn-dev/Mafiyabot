@@ -33,10 +33,16 @@ SHOP = {
  "maska": "🎭 Maska", "geroy_himoya": "🔰 Geroydan himoya",
  "rol_don": "🤵🏻 Don roli", "rol_komissar": "🕵🏼 Komissar roli",
  "rol_qotil": "🔪 Qotil roli", "rol_vampir": "🧛🏻 Vampir roli",
-}
-DEFAULT_PRICES = {"himoya":50,"hujjat":40,"osish":60,"qotil_himoya":60,"miltiq":100,
- "dori_himoya":40,"verbana":70,"maska":50,"geroy_himoya":60,
- "rol_don":200,"rol_komissar":200,"rol_qotil":200,"rol_vampir":200}
+ "rol_mafia": "🤵🏼 Mafia roli", "rol_advokat": "👨🏼‍⚖️ Advokat roli",
+ "rol_doktor": "👨🏼‍⚕️ Doktor roli", "rol_anistizolog": "💊 Anistizolog roli",
+ "rol_mashuqa": "💃 Ma'shuqa roli", "rol_daydi": "🧙‍♂️ Daydi roli",
+ "rol_alikhanov": "🎅🏻 Alikhanov roli", "rol_afsungar": "💣 Afsungar roli",
+ "rol_koldun": "⚡️ Koldun roli", "rol_suidsid": "🤦🏼 Suidsid roli",
+ "rol_buqalamun": "🦎 Buqalamun roli",
+ }
+DEFAULT_PRICES = {"himoya":500,"hujjat":400,"osish":600,"qotil_himoya":600,"miltiq":1000,
+ "dori_himoya":400,"verbana":700,"maska":500,"geroy_himoya":600,
+ "rol_don":2000,"rol_komissar":2000,"rol_qotil":2000,"rol_vampir":2000}
 for k, v in DEFAULT_PRICES.items():
     c.execute("INSERT OR IGNORE INTO prices VALUES(?,?)", (k, v))
 
@@ -49,7 +55,7 @@ ROLES = [
  ("Koldun","⚡️","town","curse",10), ("Qotil","🔪","solo","kill",6),
  ("Suidsid","🤦🏼","solo","suicide",8), ("Vampir","🧛🏻","solo","kill",8),
  ("Buqalamun","🦎","solo","copy",9), ("Tinch aholi","👨🏼","town","none",4),
-]
+ ]
 for r in ROLES:
     c.execute("INSERT OR IGNORE INTO roles VALUES(?,?,?,?,?,1)", r)
 
