@@ -41,14 +41,13 @@ SHOP = {
  "rol_buqalamun": "🦎 Buqalamun roli",
  }
 DEFAULT_PRICES = {"himoya":500,"hujjat":400,"osish":600,"qotil_himoya":600,"miltiq":1000,
- "dori_himoya":400,"verbana":700,"maska":500,"geroy_himoya":600, "aqlli_oq":800",
- "rol_don":2000,"rol_komissar":2000,"rol_qotil":2000,"rol_vampir":2000
+ "dori_himoya":400,"verbana":700,"maska":500,"geroy_himoya":600,"aqlli_oq":800,
  "rol_don":10000,"rol_komissar":9000,"rol_qotil":8500,"rol_vampir":8000,
  "rol_mafia":7000,"rol_advokat":6500,"rol_doktor":6000,"rol_afsungar":5500,
  "rol_koldun":5000,"rol_buqalamun":4500,"rol_mashuqa":4000,"rol_anistizolog":3500,
  "rol_daydi":3000,"rol_alikhanov":2500,"rol_suidsid":2000}
 for k, v in DEFAULT_PRICES.items():
-    c.execute("INSERT OR IGNORE INTO prices VALUES(?,?)", (k, v))
+    c.execute("INSERT OR REPLACE INTO prices VALUES(?,?)", (k, v))
 
 ROLES = [
  ("Don","🤵🏻","mafia","kill",4), ("Mafia","🤵🏼","mafia","kill",6),
@@ -170,8 +169,7 @@ async def cmd_start(m: Message):
         chs = [r[0] for r in c.execute("SELECT ch FROM channels").fetchall()]
         await m.answer("📢 Avval obuna bo'l:\n" + "\n".join(chs)); return
     await m.answer("👋 Salom! Mafiya o'yiniga xush kelibsan 🎭\n\nDo'stlaring bilan birga o'ynaysan, yashirin rollar bo'ladi, kim mafiya ekanini topishga harakat qilasan 😄\n\nBoshlash uchun meni guruhga qo'shib, /game deb yoz!")
-@dp.message(F.text == "👤 Profil")
-async def profile(m: Message):
+
 @dp.message(F.text == "👤 Profil")
 async def profile(m: Message):
     u = user(m.from_user.id, m.from_user.first_name)
@@ -283,7 +281,7 @@ async def game_cmd(m: Message):
     user(m.from_user.id, m.from_user.first_name)
     games[m.chat.id] = {"players": {m.from_user.id: {"name": m.from_user.first_name, "role": None, "alive": True}},
                         "started": False, "actions": {}, "votes": {}, "last_heal": None, "last_word": set(), "phase": "day"}
-        sent = await m.answer(f"🎮 Yangi o'yin! Ro'yxat boshlandi\n1. {m.from_user.first_name}",
+    sent = await m.answer(f"🎮 Yangi o'yin! Ro'yxat boshlandi\n1. {m.from_user.first_name}",
                    reply_markup=ikb([[("➕ Ro'yxatga qo'shilish", f"https://t.me/myth_mafiya_bot?start=join_{m.chat.id}")]]))
     games[m.chat.id]["msg_id"] = sent.message_id
 @dp.callback_query(F.data.startswith("join:"))
@@ -336,7 +334,7 @@ async def start_game(m: Message):
     town = dict(c.execute("SELECT * FROM roles WHERE name='Tinch aholi'").fetchone())
     while len(chosen) < len(ids):
         chosen.append(town)
-        forced = {"rol_don":"Don","rol_komissar":"Komissar katani","rol_qotil":"Qotil","rol_vampir":"Vampir",
+    forced = {"rol_don":"Don","rol_komissar":"Komissar katani","rol_qotil":"Qotil","rol_vampir":"Vampir",
               "rol_mafia":"Mafia","rol_advokat":"Advokat","rol_doktor":"Doktor","rol_anistizolog":"Anistizolog",
               "rol_mashuqa":"Ma'shuqa","rol_daydi":"Daydi","rol_alikhanov":"Alikhanov","rol_afsungar":"Afsungar",
               "rol_koldun":"Koldun","rol_suidsid":"Suidsid","rol_buqalamun":"Buqalamun"}
