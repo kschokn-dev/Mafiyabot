@@ -64,7 +64,7 @@ for r in ROLES:
 
 DEFAULT_SETTINGS = {"night":"45","vote":"30","min_players":"4","ref_coin":"100",
  "ref_diamond":"5","win_coin":"100","win_diamond":"2","wallet":"",
- "profile_text":"👤 {name}\n🆔 {id}\n🪙 Coin: {coin}\n💎 Almaz: {diamond}\n🏆 Yutuq: {wins}/{games}", "win_text":"🎉 Siz yutdingiz!\nYutganingiz uchun 💶 {coin} 🎯 {diamond} berildi!\n\n👤 {name}\n\n💶 Dollar: {dollar}\n💎 Olmos: {olmos}\n\n🛡 Himoya: {himoya}\n📁 Hujjat: {hujjat}\n⚖️ Osishdan himoya: {osish}\n🔰 Geroydan himoya: {geroy}\n😎 Pichoq: {pichoq}\n\n🎯 G'alaba: {wins}\n🎲 Barcha o'yinlar: {games}"}}
+ "profile_text":"👤 {name}\n🆔 {id}\n🪙 Coin: {coin}\n💎 Almaz: {diamond}\n🏆 Yutuq: {wins}/{games}", "win_text":"🎉 Siz yutdingiz!\nYutganingiz uchun 💶 {coin} 🎯 {diamond} berildi!\n\n👤 {name}\n\n💶 Dollar: {dollar}\n💎 Olmos: {olmos}\n\n🛡 Himoya: {himoya}\n📁 Hujjat: {hujjat}\n⚖️ Osishdan himoya: {osish}\n🔰 Geroydan himoya: {geroy}\n😎 Pichoq: {pichoq}\n\n🎯 G'alaba: {wins}\n🎲 Barcha o'yinlar: {games}"}
 for k, v in DEFAULT_SETTINGS.items():
     c.execute("INSERT OR IGNORE INTO settings VALUES(?,?)", (k, v))
 c.execute("INSERT OR IGNORE INTO admins VALUES(?)", (ADMIN_ID,))
@@ -423,7 +423,8 @@ async def finish(chat_id, g, win):
             if mult == 1:
                 text += "\n\n@bloodymafiabotnews kanalga obuna bo'lsangiz sizga 2x mukofot beriladi!"
         else:
-            text = f"💀 Yutqazding\n🎭 Roling: {p['role']['emoji']} {p['role']['name']}\n{names[win]} yutdi"        try:
+            text = f"💀 Yutqazding\n🎭 Roling: {p['role']['emoji']} {p['role']['name']}\n{names[win]} yutdi"        
+        try:
             await bot.send_message(uid, text, reply_markup=ikb([[("👤 Profil", "profile"), ("🎮 Yana o'ynash", f"again:{chat_id}")]]))
         except Exception: pass
     games.pop(chat_id, None)
@@ -688,17 +689,17 @@ async def role_ask(cb: CallbackQuery):
     await cb.answer()
 
 @dp.message(F.text.in_({"📢 Kanal", "🎁 Bonus kod", "📣 Hammaga xabar",
-                        "🪙 Kripto hamyon", "👤 Profil matni", "➕ Admin qo'shish"}))
+                        "🪙 Kripto hamyon", "👤 Profil matni", "➕ Admin qo'shish",
+                        "🏆 Yutuq matni"}))
 async def admin_ask(m: Message):
     if not is_admin(m.from_user.id): return
     wait[m.from_user.id] = "admin:" + m.text
     hints = {"📢 Kanal": "@kanal yoz", "🎁 Bonus kod": "KOD coin diamond yoz. Misol: START 100 5",
              "📣 Hammaga xabar": "Xabarni yoz", "🪙 Kripto hamyon": "Hamyon manzilini yoz",
              "👤 Profil matni": "Profil matnini yoz. {name} {id} {coin} {diamond} {wins} {games} ishlatsa bo'ladi",
-             "➕ Admin qo'shish": "User ID yoz"}
              "🏆 Yutuq matni": "Yutuq matnini yoz. {coin} {diamond} {name} {dollar} {olmos} {himoya} {hujjat} {osish} {geroy} {pichoq} {wins} {games} {role} ishlatsa bo'ladi",
+             "➕ Admin qo'shish": "User ID yoz"}
     await m.answer(hints[m.text])
-
 @dp.message(F.text == "📊 Statistika")
 async def stats(m: Message):
     if not is_admin(m.from_user.id): return
@@ -800,6 +801,7 @@ async def text_handler(m: Message):
             await m.answer("✅ Profil matni saqlandi")
         elif kind == "🏆 Yutuq matni":
             set_setting("win_text", m.text)
+            await m.answer("✅ Yutuq matni saqlandi")
         elif kind == "➕ Admin qo'shish":
             if m.text.strip().isdigit():
                 c.execute("INSERT OR IGNORE INTO admins VALUES(?)", (int(m.text.strip()),)); db.commit()
