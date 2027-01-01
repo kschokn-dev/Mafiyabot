@@ -52,7 +52,7 @@ CURRENCY = {"osish":"diamond","geroy_himoya":"diamond","rol_don":"diamond",
  "rol_mafia":"diamond","rol_afsungar":"diamond","rol_koldun":"diamond",
  "rol_suidsid":"diamond","rol_buqalamun":"diamond"}
 for k, v in DEFAULT_PRICES.items():
-    c.execute("INSERT OR REPLACE INTO prices VALUES(?,?)", (k, v))
+    c.execute("INSERT OR IGNORE INTO prices VALUES(?,?)", (k, v))
 
 ROLES = [
  ("Don","🤵🏻","mafia","kill",4), ("Mafia","🤵🏼","mafia","kill",6),
@@ -65,7 +65,7 @@ ROLES = [
  ("Buqalamun","🦎","solo","copy",9), ("Tinch aholi","👨🏼","town","none",4),
 ]
 for r in ROLES:
-    c.execute("INSERT OR REPLACE INTO roles VALUES(?,?,?,?,?,1)", r)
+    c.execute("INSERT OR IGNORE INTO roles VALUES(?,?,?,?,?,1)", r)
 
 DEFAULT_SETTINGS = {"night":"45","day":"60","vote":"30","min_players":"4","ref_coin":"100",
  "ref_diamond":"5","win_coin":"100","win_diamond":"2","wallet":"",
