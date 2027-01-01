@@ -174,14 +174,14 @@ async def profile(m: Message):
     u = user(m.from_user.id, m.from_user.first_name)
     uid = u["id"]
     next_role = "-"
-        for item, role_name in [("rol_don","🤵🏻 Don"),("rol_komissar","🕵🏼 Komissar"),
-                                ("rol_qotil","🔪 Qotil"),("rol_vampir","🧛🏻 Vampir"),
-                                ("rol_mafia","🤵🏼 Mafia"),("rol_advokat","👨🏼‍⚖️ Advokat"),
-                                ("rol_doktor","👨🏼‍⚕️ Doktor"),("rol_anistizolog","💊 Anistizolog"),
-                                ("rol_mashuqa","💃 Ma'shuqa"),("rol_daydi","🧙‍♂️ Daydi"),
-                                ("rol_alikhanov","🎅🏻 Alikhanov"),("rol_afsungar","💣 Afsungar"),
-                                ("rol_koldun","⚡️ Koldun"),("rol_suidsid","🤦🏼 Suidsid"),
-                                ("rol_buqalamun","🦎 Buqalamun")]:
+    for item, role_name in [("rol_don","🤵🏻 Don"),("rol_komissar","🕵🏼 Komissar"),
+                            ("rol_qotil","🔪 Qotil"),("rol_vampir","🧛🏻 Vampir"),
+                            ("rol_mafia","🤵🏼 Mafia"),("rol_advokat","👨🏼‍⚖️ Advokat"),
+                            ("rol_doktor","👨🏼‍⚕️ Doktor"),("rol_anistizolog","💊 Anistizolog"),
+                            ("rol_mashuqa","💃 Ma'shuqa"),("rol_daydi","🧙‍♂️ Daydi"),
+                            ("rol_alikhanov","🎅🏻 Alikhanov"),("rol_afsungar","💣 Afsungar"),
+                            ("rol_koldun","⚡️ Koldun"),("rol_suidsid","🤦🏼 Suidsid"),
+                            ("rol_buqalamun","🦎 Buqalamun")]:
         if qty(uid, item) > 0:
             next_role = role_name; break
     await m.answer(
