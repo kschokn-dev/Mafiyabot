@@ -41,8 +41,12 @@ SHOP = {
  "rol_buqalamun": "🦎 Buqalamun roli",
  }
 DEFAULT_PRICES = {"himoya":500,"hujjat":400,"osish":600,"qotil_himoya":600,"miltiq":1000,
- "dori_himoya":400,"verbana":700,"maska":500,"geroy_himoya":600,
- "rol_don":2000,"rol_komissar":2000,"rol_qotil":2000,"rol_vampir":2000}
+ "dori_himoya":400,"verbana":700,"maska":500,"geroy_himoya":600, "aqlli_oq":800",
+ "rol_don":2000,"rol_komissar":2000,"rol_qotil":2000,"rol_vampir":2000
+ "rol_don":10000,"rol_komissar":9000,"rol_qotil":8500,"rol_vampir":8000,
+ "rol_mafia":7000,"rol_advokat":6500,"rol_doktor":6000,"rol_afsungar":5500,
+ "rol_koldun":5000,"rol_buqalamun":4500,"rol_mashuqa":4000,"rol_anistizolog":3500,
+ "rol_daydi":3000,"rol_alikhanov":2500,"rol_suidsid":2000}
 for k, v in DEFAULT_PRICES.items():
     c.execute("INSERT OR IGNORE INTO prices VALUES(?,?)", (k, v))
 
