@@ -743,7 +743,11 @@ async def auction_finish(chat_id, seconds):
     give_item(a["seller"], a["item"], -1); give_item(a["bidder"], a["item"])
     icon = "💎" if a["currency"] == "diamond" else "💶"
     await bot.send_message(chat_id, f"🔨 {SHOP[a['item']]} {icon} {a['price']} ga {a['bidder_name']}ga sotildi!")
-
+    try: await bot.send_message(a["bidder"], f"🔨 Auksionda yutding!\n{SHOP[a['item']]} olding, {icon} {a['price']} yechildi")
+    except Exception: pass
+    try: await bot.send_message(a["seller"], f"🔨 Auksioning sotildi!\n{SHOP[a['item']]} {icon} {a['price']} ga {a['bidder_name']} oldi, pul balansingga tushdi")
+    except Exception: pass
+        
 # ---------- ADMIN PANEL ----------
 @dp.message(Command("admin"))
 async def admin_cmd(m: Message):
@@ -919,6 +923,9 @@ async def text_handler(m: Message):
             else:
                 await m.answer("Xato yozding"); return
             await m.answer("✅ Berildi")
+            given = {"coin": f"🪙 {p[1]} coin", "diamond": f"💎 {p[1]} almaz"}.get(kind, SHOP.get(p[1], p[1]))
+            try: await bot.send_message(uid, f"🎁 Admin senga berdi: {given}")
+            except Exception: pass
         else:
             await m.answer("Xato yozding")
         return
