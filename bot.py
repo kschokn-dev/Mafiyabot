@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY,v TEXT);
 CREATE TABLE IF NOT EXISTS prices(item TEXT PRIMARY KEY,price INT);
 CREATE TABLE IF NOT EXISTS admins(id INTEGER PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS roles(name TEXT PRIMARY KEY,emoji TEXT,side TEXT,ability TEXT,min_players INT,enabled INT DEFAULT 1);
+CREATE TABLE IF NOT EXISTS next_role(user_id INTEGER PRIMARY KEY,item TEXT);
 """)
 db.commit()
 
@@ -194,17 +195,18 @@ async def cmd_start(m: Message):
 async def profile(m: Message):
     u = user(m.from_user.id, m.from_user.first_name)
     uid = u["id"]
-    next_role = "-"
-    for item, role_name in [("rol_don","🤵🏻 Don"),("rol_komissar","🕵🏼 Komissar"),
-                            ("rol_qotil","🔪 Qotil"),("rol_vampir","🧛🏻 Vampir"),
-                            ("rol_mafia","🤵🏼 Mafia"),("rol_advokat","👨🏼‍⚖️ Advokat"),
-                            ("rol_doktor","👨🏼‍⚕️ Doktor"),("rol_anistizolog","💊 Anistizolog"),
-                            ("rol_mashuqa","💃 Ma'shuqa"),("rol_daydi","🧙‍♂️ Daydi"),
-                            ("rol_alikhanov","🎅🏻 Alikhanov"),("rol_afsungar","💣 Afsungar"),
-                            ("rol_koldun","⚡️ Koldun"),("rol_suidsid","🤦🏼 Suidsid"),
-                            ("rol_buqalamun","🦎 Buqalamun")]:
-        if qty(uid, item) > 0:
-            next_role = role_name; break
+    role_items = [("rol_don","🤵🏻 Don"),("rol_komissar","🕵🏼 Komissar"),("rol_qotil","🔪 Qotil"),
+                  ("rol_vampir","🧛🏻 Vampir"),("rol_mafia","🤵🏼 Mafia"),("rol_advokat","👨🏼‍⚖️ Advokat"),
+                  ("rol_doktor","👨🏼‍⚕️ Doktor"),("rol_anistizolog","💊 Anistizolog"),("rol_mashuqa","💃 Ma'shuqa"),
+                  ("rol_daydi","🧙‍♂️ Daydi"),("rol_alikhanov","🎅🏻 Alikhanov"),("rol_afsungar","💣 Afsungar"),
+                  ("rol_koldun","⚡️ Koldun"),("rol_suidsid","🤦🏼 Suidsid"),("rol_buqalamun","🦎 Buqalamun")]
+    sel = c.execute("SELECT item FROM next_role WHERE user_id=?", (uid,)).fetchone()
+    sel = sel[0] if sel and qty(uid, sel[0]) > 0 else None
+    next_role = next((name for item, name in role_items if item == sel), "-")
+    if next_role == "-":
+        next_role = next((name for item, name in role_items if qty(uid, item) > 0), "-")
+    role_rows = [[(("✅ " if sel == item else "") + f"{name} x{qty(uid, item)}", "pick_role:" + item)]
+                 for item, name in role_items if qty(uid, item) > 0]
     await m.answer(
         f"⭐ ID: {uid}\n\n👤 {u['name']}\n\n"
         f"💵 Dollar: {u['coin']}\n💎 Olmos: {u['diamond']}\n\n"
@@ -216,8 +218,17 @@ async def profile(m: Message):
         f"🎭 Maska: {qty(uid, 'maska')}\n"
         f"📁 Soxta hujjat: {qty(uid, 'hujjat')}\n"
         f"🃏 Keyingi o'yindagi rolingiz: {next_role}\n\n"
-        f"🏆 Yutuq: {u['wins']}/{u['games']}\nPowered by Myth777")
-
+        f"🏆 Yutuq: {u['wins']}/{u['games']}\nPowered by Myth777",
+        reply_markup=ikb(role_rows) if role_rows else None)
+    
+@dp.callback_query(F.data.startswith("pick_role:"))
+async def pick_role(cb: CallbackQuery):
+    item = cb.data.split(":", 1)[1]
+    if qty(cb.from_user.id, item) < 1:
+        await cb.answer("Bu rol senda yo'q", show_alert=True); return
+    c.execute("INSERT OR REPLACE INTO next_role VALUES(?,?)", (cb.from_user.id, item)); db.commit()
+    await cb.answer(SHOP[item] + " tanlandi ✅", show_alert=True)
+    
 @dp.message(F.text == "🛒 Do'kon")
 async def shop(m: Message):
     rows = [[(f"{name} - {cur_icon(k)}{price(k)}", "buy:" + k)] for k, name in SHOP.items()]
@@ -301,13 +312,18 @@ async def give_cmd(m: Message):
         await m.answer("Yetmaydi yoki xato yozding"); return
     await m.answer("✅ Berildi")
 
-# ---------- O'YIN ----------
 @dp.message(Command("game"))
 async def game_cmd(m: Message):
     if m.chat.type == "private":
         await m.answer("🎮 O'yin guruhda bo'ladi"); return
     if m.chat.id in games:
-        await m.answer("🎮 Ro'yxat allaqachon ochiq"); return
+        g = games[m.chat.id]
+        if g["started"]:
+            await m.answer("🎮 O'yin allaqachon ketayapti"); return
+        sent = await m.answer(roster_text(g),
+                       reply_markup=ikb([[("➕ Ro'yxatga qo'shilish", await join_link(m.chat.id))]]))
+        g["msg_id"] = sent.message_id
+        return
     user(m.from_user.id, m.from_user.first_name)
     games[m.chat.id] = {"players": {m.from_user.id: {"name": m.from_user.first_name, "role": None, "alive": True}},
                         "started": False, "actions": {}, "votes": {}, "last_heal": None, "last_word": set(), "phase": "day"}
@@ -359,7 +375,11 @@ async def start_game(m: Message):
     rest_ids = []
     for uid in ids:
         got = None
-        for item, role_name in forced.items():
+        sel = c.execute("SELECT item FROM next_role WHERE user_id=?", (uid,)).fetchone()
+        order = list(forced.items())
+        if sel and sel[0] in forced:
+            order.sort(key=lambda x: x[0] != sel[0])
+        for item, role_name in order:
             if qty(uid, item) > 0:
                 role = next((r for r in chosen if r["name"] == role_name), None)
                 if role:
