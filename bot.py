@@ -917,8 +917,8 @@ async def text_handler(m: Message):
         p = m.text.split(); kind = action.split(":")[1]
         if len(p) == 2 and p[0].isdigit():
             uid = int(p[0]); user(uid)
-            if kind == "coin" and p[1].isdigit(): add(uid, int(p[1]))
-            elif kind == "diamond" and p[1].isdigit(): add(uid, 0, int(p[1]))
+            if kind == "coin" and p[1].lstrip("-").isdigit(): add(uid, int(p[1]))
+            elif kind == "diamond" and p[1].lstrip("-").isdigit(): add(uid, 0, int(p[1]))
             elif kind == "role" and p[1] in SHOP: give_item(uid, p[1])
             else:
                 await m.answer("Xato yozding"); return
